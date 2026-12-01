@@ -4,12 +4,22 @@
 <div class="mb-8">
   <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Sync</p>
   <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">{% if is_edit %}Editar sincronización{% else %}Nueva sincronización{% endif %}</h1>
-  <p class="mt-1 text-sm text-white/50">A y B son rutas rclone completas: <span class="text-white/70 font-mono">nombre_remote:carpeta/opcional</span></p>
+  <p class="mt-1 text-sm text-white/50">Elige un remote de rclone.conf y escribe la carpeta (vacío = raíz).</p>
 </div>
 
 {% if verify_flash %}
 <div class="mb-4 rounded-xl border px-4 py-3 text-sm {% if verify_flash_ok %}border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]{% else %}border-rose-400/30 bg-rose-500/10 text-rose-200{% endif %}">
   {{ verify_flash }}
+</div>
+{% endif %}
+
+{% if rclone_remotes_error %}
+<div class="mb-4 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+  No se pudieron listar remotes: {{ rclone_remotes_error }}. Puedes escribir la ruta a mano.
+</div>
+{% elif not rclone_remotes %}
+<div class="mb-4 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+  No hay remotes en rclone.conf (o el volumen no está montado). Usa los campos de texto.
 </div>
 {% endif %}
 
@@ -25,20 +35,48 @@
       <input class="input-field w-full px-3 py-2 text-sm" name="name" required placeholder="Ej. Películas Drive → SharePoint" value="{{ sync.name if sync else '' }}" />
     </div>
     <div id="field-path-a">
-      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Lado A — remote:ruta</label>
-      <p class="mb-1 text-[11px] text-white/40">Formato: <span class="font-mono text-white/55">remote</span> + <span class="font-mono text-white/55">:</span> + carpeta (vacío tras : = raíz). Ej. <span class="font-mono text-white/55">gdrive-origen:PELICULAS</span> o <span class="font-mono text-white/55">gdrive-origen:</span></p>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Lado A</label>
+      <p class="mb-1 text-[11px] text-white/40">Remote + carpeta (vacío = raíz). Resultado: <span class="font-mono text-white/55">remote:carpeta</span></p>
+      {% if rclone_remotes %}
+      <div class="flex flex-wrap gap-2">
+        <select id="remote_a" class="input-field min-w-[10rem] flex-1 px-3 py-2 text-sm font-mono" aria-label="Remote A">
+          <option value="">— remote —</option>
+          {% for r in rclone_remotes %}
+          <option value="{{ r }}" {% if path_a_remote == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+        <input id="folder_a" class="input-field min-w-0 flex-[2] px-3 py-2 text-sm font-mono" placeholder="Carpeta (opcional)" value="{{ path_a_folder }}" aria-label="Carpeta A" />
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
+      </div>
+      <input type="hidden" id="path_a" name="path_a" value="{{ sync.path_a if sync else '' }}" />
+      {% else %}
       <div class="flex flex-wrap gap-2">
         <input id="path_a" class="input-field min-w-0 flex-1 px-3 py-2 text-sm font-mono" name="path_a" placeholder="mi-remote:carpeta/subcarpeta" value="{{ sync.path_a if sync else '' }}" />
         <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
       </div>
+      {% endif %}
     </div>
     <div id="field-path-b">
-      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Lado B — remote:ruta</label>
-      <p class="mb-1 text-[11px] text-white/40">Misma idea que A. Con rotación activada, el destino de escritura se toma del pool (abajo) y este campo puede quedar como referencia.</p>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Lado B</label>
+      <p class="mb-1 text-[11px] text-white/40">Misma idea que A. Con rotación, el destino de escritura sale del pool.</p>
+      {% if rclone_remotes %}
+      <div class="flex flex-wrap gap-2">
+        <select id="remote_b" class="input-field min-w-[10rem] flex-1 px-3 py-2 text-sm font-mono" aria-label="Remote B">
+          <option value="">— remote —</option>
+          {% for r in rclone_remotes %}
+          <option value="{{ r }}" {% if path_b_remote == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+        <input id="folder_b" class="input-field min-w-0 flex-[2] px-3 py-2 text-sm font-mono" placeholder="Carpeta (opcional)" value="{{ path_b_folder }}" aria-label="Carpeta B" />
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
+      </div>
+      <input type="hidden" id="path_b" name="path_b" value="{{ sync.path_b if sync else '' }}" />
+      {% else %}
       <div class="flex flex-wrap gap-2">
         <input id="path_b" class="input-field min-w-0 flex-1 px-3 py-2 text-sm font-mono" name="path_b" placeholder="otro-remote:carpeta" value="{{ sync.path_b if sync else '' }}" />
         <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
       </div>
+      {% endif %}
     </div>
     <label class="inline-flex items-center gap-2 text-xs text-white/70">
       <input type="checkbox" name="enabled" {% if not sync or sync.enabled %}checked{% endif %} />
@@ -80,14 +118,26 @@
     </div>
     <p class="text-xs text-white/45">
       Solo afecta a donde se <span class="text-white/70">escriben</span> archivos.
-      Cada línea es el <span class="font-mono text-white/70">nombre del remote</span> en rclone.conf (sin <span class="font-mono">:</span>).
-      La carpeta compartida es la misma en todas; déjala vacía para usar la <span class="text-white/70">raíz</span> del remote.
+      Elige remotes del conf; la carpeta compartida es la misma en todas (vacío = raíz).
     </p>
     <div id="rotation-fields" class="space-y-4">
       <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Cuentas / remotes (uno por línea)</label>
-        <textarea class="input-field w-full px-3 py-2 text-sm font-mono" name="dest_remotes" rows="4" placeholder="cuenta01&#10;cuenta02&#10;cuenta03">{{ dest_remotes_text }}</textarea>
-        <p class="mt-1 text-[11px] text-white/35">Ejemplo: si en rclone tienes [cuenta01], escribe solo <span class="font-mono">cuenta01</span>.</p>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Cuentas / remotes</label>
+        {% if rclone_remotes %}
+        <div class="max-h-48 space-y-2 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-3" id="dest-remotes-checks">
+          {% for r in rclone_remotes %}
+          <label class="flex items-center gap-2 text-xs text-white/75">
+            <input type="checkbox" class="dest-remote-cb" value="{{ r }}" {% if r in selected_dest_remotes %}checked{% endif %} />
+            <span class="font-mono">{{ r }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        <textarea class="hidden" name="dest_remotes" id="dest_remotes" rows="1">{{ dest_remotes_text }}</textarea>
+        <p class="mt-1 text-[11px] text-white/35">El orden de rotación es el del listado (arriba → abajo).</p>
+        {% else %}
+        <textarea class="input-field w-full px-3 py-2 text-sm font-mono" name="dest_remotes" id="dest_remotes" rows="4" placeholder="cuenta01&#10;cuenta02&#10;cuenta03">{{ dest_remotes_text }}</textarea>
+        <p class="mt-1 text-[11px] text-white/35">Un remote por línea, sin <span class="font-mono">:</span>.</p>
+        {% endif %}
       </div>
       <div>
         <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Subcarpeta compartida (opcional)</label>
@@ -217,9 +267,45 @@
     const box = document.getElementById("rotation-fields");
     if (box) box.style.opacity = on ? "1" : "0.4";
   }
+  function composePath(remoteEl, folderEl, pathEl) {
+    if (!remoteEl || !pathEl) return;
+    const remote = (remoteEl.value || "").trim();
+    const folder = (folderEl?.value || "").trim().replace(/^\/+/, "");
+    pathEl.value = remote ? (remote + ":" + folder) : "";
+  }
+  function syncPathFields() {
+    composePath(
+      document.getElementById("remote_a"),
+      document.getElementById("folder_a"),
+      document.getElementById("path_a")
+    );
+    composePath(
+      document.getElementById("remote_b"),
+      document.getElementById("folder_b"),
+      document.getElementById("path_b")
+    );
+  }
+  function syncDestRemotes() {
+    const box = document.getElementById("dest-remotes-checks");
+    const ta = document.getElementById("dest_remotes");
+    if (!box || !ta) return;
+    const names = [...box.querySelectorAll(".dest-remote-cb:checked")].map((el) => el.value);
+    ta.value = names.join("\n");
+  }
   document.querySelectorAll('input[name="mode"]').forEach((el) => el.addEventListener("change", syncModeUi));
   document.getElementById("rotation_enabled")?.addEventListener("change", rotationUi);
+  ["remote_a", "folder_a", "remote_b", "folder_b"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", syncPathFields);
+    document.getElementById(id)?.addEventListener("input", syncPathFields);
+  });
+  document.querySelectorAll(".dest-remote-cb").forEach((el) => el.addEventListener("change", syncDestRemotes));
+  document.getElementById("sync-form")?.addEventListener("submit", () => {
+    syncPathFields();
+    syncDestRemotes();
+  });
   syncModeUi();
   rotationUi();
+  syncPathFields();
+  syncDestRemotes();
 </script>
 {% endblock %}

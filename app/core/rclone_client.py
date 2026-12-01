@@ -50,6 +50,44 @@ def remote_root(remote_name: str, folder: str) -> str:
     return f"{name}:{folder_clean}"
 
 
+def split_remote_path(path: str) -> tuple[str, str]:
+    """Separa 'remote:carpeta/opcional' en (remote, carpeta)."""
+    raw = (path or "").strip()
+    if not raw:
+        return "", ""
+    if ":" not in raw:
+        return raw.rstrip(":"), ""
+    name, folder = raw.split(":", 1)
+    return name.strip().rstrip(":"), folder.strip().lstrip("/")
+
+
+def list_remotes() -> tuple[list[str], str | None]:
+    """
+    Nombres de remotes de rclone.conf (sin ':').
+    Devuelve (lista, error_opcional).
+    """
+    try:
+        result = _run_rclone(["listremotes"], timeout=20)
+    except subprocess.TimeoutExpired:
+        return [], "Timeout al ejecutar rclone listremotes"
+    except OSError as exc:
+        return [], f"No se pudo ejecutar rclone: {exc}"
+
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "rclone listremotes falló").strip()
+        return [], detail[-500:]
+
+    names: list[str] = []
+    seen: set[str] = set()
+    for line in (result.stdout or "").splitlines():
+        name = line.strip().rstrip(":")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    return names, None
+
+
 def lsjson(remote: str) -> list[dict]:
     result = _run_rclone(["lsjson", remote, "--files-only", "-R"])
     if result.returncode != 0:

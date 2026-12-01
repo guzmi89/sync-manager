@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.db_bootstrap import ensure_schema
 from app.core.notifier import send_telegram
-from app.core.rclone_client import remote_root, test_remote
+from app.core.rclone_client import list_remotes, remote_root, split_remote_path, test_remote
 from app.core.retention import available_day_options, day_bounds_utc, parse_selected_day, purge_old_history
 from app.core.rotation import parse_remote_list, replace_dest_accounts, reset_quota_counters
 from app.core.runtime_settings import (
@@ -498,11 +498,26 @@ def _sync_form_context(request: Request, db: Session, *, sync: SyncConfig | None
             "rclone_tpslimit_burst": "1",
         }, **draft})()
     dest_remotes_text = ""
+    selected_dest: list[str] = []
     if form_sync is not None:
         if getattr(form_sync, "dest_remotes_text", None):
             dest_remotes_text = form_sync.dest_remotes_text
+            selected_dest = parse_remote_list(dest_remotes_text)
         elif getattr(form_sync, "dest_accounts", None):
-            dest_remotes_text = "\n".join(a.remote_name for a in form_sync.dest_accounts)
+            selected_dest = [a.remote_name for a in form_sync.dest_accounts]
+            dest_remotes_text = "\n".join(selected_dest)
+
+    path_a = getattr(form_sync, "path_a", "") if form_sync else ""
+    path_b = getattr(form_sync, "path_b", "") if form_sync else ""
+    remote_a, folder_a = split_remote_path(path_a)
+    remote_b, folder_b = split_remote_path(path_b)
+
+    remotes, remotes_error = list_remotes()
+    # Si el path guardado usa un remote que ya no sale en listremotes, incluirlo igual.
+    for extra in (remote_a, remote_b, *selected_dest):
+        if extra and extra not in remotes:
+            remotes.append(extra)
+
     return {
         "sync": form_sync,
         "form_mode": form_mode,
@@ -510,6 +525,13 @@ def _sync_form_context(request: Request, db: Session, *, sync: SyncConfig | None
         "verify_flash_ok": verify_flash_ok,
         "verify_target": verify_target,
         "dest_remotes_text": dest_remotes_text,
+        "selected_dest_remotes": selected_dest,
+        "rclone_remotes": remotes,
+        "rclone_remotes_error": remotes_error,
+        "path_a_remote": remote_a,
+        "path_a_folder": folder_a,
+        "path_b_remote": remote_b,
+        "path_b_folder": folder_b,
         **_base_ui_context(request, db),
     }
 
