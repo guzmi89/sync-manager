@@ -24,6 +24,8 @@ class SyncConfig(Base):
     schedule_seconds: Mapped[int] = mapped_column(Integer, default=3600)
     sleep_between_files: Mapped[int] = mapped_column(Integer, default=8)
     max_retries: Mapped[int] = mapped_column(Integer, default=3)
+    # Archivos copiados a la vez (1 = secuencial)
+    concurrent_copies: Mapped[int] = mapped_column(Integer, default=1)
 
     # Rotación de cuentas en el destino de escritura
     rotation_enabled: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -15,6 +15,7 @@ class SyncConfigCreate(BaseModel):
     schedule_seconds: int = 3600
     sleep_between_files: int = 8
     max_retries: int = 3
+    concurrent_copies: int = 1
     rotation_enabled: bool = False
     dest_folder: str = ""
     quota_gb: int = 720
@@ -51,6 +52,7 @@ class SyncConfigOut(BaseModel):
     schedule_seconds: int
     sleep_between_files: int
     max_retries: int
+    concurrent_copies: int
     rotation_enabled: bool
     dest_folder: str
     quota_gb: int

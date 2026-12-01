@@ -97,6 +97,7 @@ def _parse_sync_form(
     schedule_seconds: int,
     sleep_between_files: int,
     max_retries: int,
+    concurrent_copies: int = 1,
     rotation_enabled: str | None = None,
     dest_folder: str = "",
     quota_gb: int = 720,
@@ -120,6 +121,7 @@ def _parse_sync_form(
         "schedule_seconds": max(5, int(schedule_seconds)),
         "sleep_between_files": max(0, int(sleep_between_files)),
         "max_retries": max(1, int(max_retries)),
+        "concurrent_copies": max(1, min(16, int(concurrent_copies or 1))),
         "rotation_enabled": rotation,
         "dest_folder": dest_folder.strip().lstrip("/"),
         "quota_gb": max(1, int(quota_gb or 720)),
@@ -133,9 +135,7 @@ def _validate_sync_data(data: dict) -> str | None:
         return "El nombre es obligatorio."
     if data["rotation_enabled"]:
         if not data["dest_remotes"]:
-            return "Con rotación debes indicar al menos un remote destino."
-        if not data["dest_folder"]:
-            return "Con rotación debes indicar la carpeta compartida de destino."
+            return "Con rotación debes indicar al menos un remote destino (ej. cuenta01)."
         side = "a" if (data["mode"] == "merge" or data["invert"]) else "b"
         if side == "b" and not data["path_a"]:
             return "Indica la carpeta origen (A)."
@@ -456,6 +456,7 @@ def _sync_form_context(request: Request, db: Session, *, sync: SyncConfig | None
             "schedule_seconds": 3600,
             "sleep_between_files": 8,
             "max_retries": 3,
+            "concurrent_copies": 1,
             "rotation_enabled": False,
             "dest_folder": "",
             "quota_gb": 720,
@@ -505,6 +506,7 @@ def sync_create(
     schedule_seconds: int = Form(3600),
     sleep_between_files: int = Form(8),
     max_retries: int = Form(3),
+    concurrent_copies: int = Form(1),
     rotation_enabled: str | None = Form(default=None),
     dest_folder: str = Form(""),
     quota_gb: int = Form(720),
@@ -527,6 +529,7 @@ def sync_create(
         schedule_seconds=schedule_seconds,
         sleep_between_files=sleep_between_files,
         max_retries=max_retries,
+        concurrent_copies=concurrent_copies,
         rotation_enabled=rotation_enabled,
         dest_folder=dest_folder,
         quota_gb=quota_gb,
@@ -581,6 +584,7 @@ def sync_update(
     schedule_seconds: int = Form(3600),
     sleep_between_files: int = Form(8),
     max_retries: int = Form(3),
+    concurrent_copies: int = Form(1),
     rotation_enabled: str | None = Form(default=None),
     dest_folder: str = Form(""),
     quota_gb: int = Form(720),
@@ -606,6 +610,7 @@ def sync_update(
         schedule_seconds=schedule_seconds,
         sleep_between_files=sleep_between_files,
         max_retries=max_retries,
+        concurrent_copies=concurrent_copies,
         rotation_enabled=rotation_enabled,
         dest_folder=dest_folder,
         quota_gb=quota_gb,
@@ -694,6 +699,7 @@ def sync_verify_path(
     schedule_seconds: int = Form(3600),
     sleep_between_files: int = Form(8),
     max_retries: int = Form(3),
+    concurrent_copies: int = Form(1),
     rotation_enabled: str | None = Form(default=None),
     dest_folder: str = Form(""),
     quota_gb: int = Form(720),
@@ -714,11 +720,11 @@ def sync_verify_path(
     elif which == "b":
         remote, label = path_b.strip(), "B"
     elif which == "dest":
-        if not remotes or not folder:
+        if not remotes:
             remote, label = "", "Destino (pool)"
         else:
-            remote = remote_root(remotes[0], folder)
-            label = f"Destino ({remotes[0]})"
+            remote = remote_root(remotes[0], folder)  # folder vacío = raíz del remote
+            label = f"Destino ({remotes[0]}{':' + folder if folder else ' — raíz'})"
     else:
         remote, label = "", "?"
 
@@ -744,6 +750,7 @@ def sync_verify_path(
         "schedule_seconds": max(5, int(schedule_seconds or 3600)),
         "sleep_between_files": max(0, int(sleep_between_files or 0)),
         "max_retries": max(1, int(max_retries or 3)),
+        "concurrent_copies": max(1, min(16, int(concurrent_copies or 1))),
         "rotation_enabled": rotation_enabled == "on",
         "dest_folder": folder,
         "quota_gb": max(1, int(quota_gb or 720)),

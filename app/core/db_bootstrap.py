@@ -25,6 +25,10 @@ def _ensure_sync_config_columns() -> None:
             "sqlite": "ALTER TABLE sync_configs ADD COLUMN sleep_between_accounts INTEGER DEFAULT 120",
             "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS sleep_between_accounts INTEGER DEFAULT 120",
         },
+        "concurrent_copies": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN concurrent_copies INTEGER DEFAULT 1",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS concurrent_copies INTEGER DEFAULT 1",
+        },
     }
     dialect = engine.dialect.name
     with engine.begin() as conn:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -108,6 +109,7 @@ class DestRotator:
         self.accounts = [a for a in sync.dest_accounts if a.enabled]
         self.exhausted_ids: set[int] = set()
         self.current: SyncDestAccount | None = None
+        self._lock = threading.Lock()
 
     @property
     def enabled(self) -> bool:
@@ -121,32 +123,35 @@ class DestRotator:
 
     def pick_for_size(self, size: int) -> SyncDestAccount | None:
         need = max(0, int(size or 0))
-        for acc in self.accounts:
-            if acc.id in self.exhausted_ids:
-                continue
-            if acc.bytes_uploaded + need > self.quota_bytes and need > 0:
-                # Si el archivo solo ya supera el tope, igual intentamos en una cuenta "vacía"
-                if acc.bytes_uploaded > 0:
+        with self._lock:
+            for acc in self.accounts:
+                if acc.id in self.exhausted_ids:
                     continue
-            return acc
-        # Archivo enorme: probar primera no agotada aunque pase el tope
-        for acc in self.accounts:
-            if acc.id not in self.exhausted_ids:
+                if acc.bytes_uploaded + need > self.quota_bytes and need > 0:
+                    # Si el archivo solo ya supera el tope, igual intentamos en una cuenta "vacía"
+                    if acc.bytes_uploaded > 0:
+                        continue
                 return acc
-        return None
+            # Archivo enorme: probar primera no agotada aunque pase el tope
+            for acc in self.accounts:
+                if acc.id not in self.exhausted_ids:
+                    return acc
+            return None
 
     def root_for_account(self, acc: SyncDestAccount) -> str:
         return remote_root(acc.remote_name, self.sync.dest_folder)
 
     def mark_exhausted(self, acc: SyncDestAccount) -> None:
-        self.exhausted_ids.add(acc.id)
+        with self._lock:
+            self.exhausted_ids.add(acc.id)
 
     def record_upload(self, acc: SyncDestAccount, size: int) -> None:
-        acc.bytes_uploaded = int(acc.bytes_uploaded or 0) + max(0, int(size or 0))
-        acc.last_used_at = datetime.utcnow()
-        self.db.add(acc)
-        self.db.commit()
-        self.db.refresh(acc)
+        with self._lock:
+            acc.bytes_uploaded = int(acc.bytes_uploaded or 0) + max(0, int(size or 0))
+            acc.last_used_at = datetime.utcnow()
+            self.db.add(acc)
+            self.db.commit()
+            self.db.refresh(acc)
 
     def switched(self, previous: SyncDestAccount | None, nxt: SyncDestAccount) -> bool:
         return previous is not None and previous.id != nxt.id

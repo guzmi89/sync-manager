@@ -1,4 +1,6 @@
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -246,39 +248,44 @@ def _copy_one(
     telegram_cfg: dict,
     counters: dict,
     rotator: DestRotator | None = None,
+    db_lock: threading.Lock | None = None,
 ) -> bool:
     """Copia un archivo. Devuelve False si hay que abortar (cancel o sin cuentas)."""
+    lock = db_lock or threading.Lock()
     previous_acc = rotator.current if rotator and rotator.enabled else None
 
     while True:
-        if _is_cancel_requested(db, run):
-            return False
+        with lock:
+            if _is_cancel_requested(db, run):
+                return False
 
         acc = None
         if rotator and rotator.enabled:
             acc = rotator.pick_for_size(size)
             if not acc:
-                counters["errors"] += 1
-                _record_event(
-                    db,
-                    run.id,
-                    rel,
-                    "error",
-                    "Todas las cuentas destino están al tope de cuota",
-                    size=size,
-                )
+                with lock:
+                    counters["errors"] += 1
+                    _record_event(
+                        db,
+                        run.id,
+                        rel,
+                        "error",
+                        "Todas las cuentas destino están al tope de cuota",
+                        size=size,
+                    )
                 send_telegram(
                     f"❌ Sync <b>{run.sync_name}</b>: sin cuentas disponibles para '{rel}'",
                     telegram_cfg,
                 )
                 return False
             if rotator.switched(previous_acc, acc):
-                _set_run_progress(
-                    db,
-                    run,
-                    message=f"Cambio de cuenta → {acc.remote_name}",
-                    current_file=rel,
-                )
+                with lock:
+                    _set_run_progress(
+                        db,
+                        run,
+                        message=f"Cambio de cuenta → {acc.remote_name}",
+                        current_file=rel,
+                    )
                 send_telegram(
                     (
                         f"🔄 Rotación en <b>{run.sync_name}</b>\n"
@@ -289,7 +296,9 @@ def _copy_one(
                     telegram_cfg,
                 )
                 if rotator.sleep_between_accounts > 0:
-                    if _sleep_with_cancel(db, run, rotator.sleep_between_accounts):
+                    with lock:
+                        cancelled = _sleep_with_cancel(db, run, rotator.sleep_between_accounts)
+                    if cancelled:
                         return False
             rotator.current = acc
             previous_acc = acc
@@ -300,22 +309,24 @@ def _copy_one(
         dst = join_remote(dest_root_eff, rel)
         account_label = acc.remote_name if acc else dest_root_eff
 
-        _set_run_progress(
-            db,
-            run,
-            message=(
-                f"Copiando via {account_label}... "
-                f"(ok={counters['copied']}, err={counters['errors']})"
-            ),
-            current_file=rel,
-        )
+        with lock:
+            _set_run_progress(
+                db,
+                run,
+                message=(
+                    f"Copiando via {account_label}... "
+                    f"(ok={counters['copied']}, err={counters['errors']})"
+                ),
+                current_file=rel,
+            )
 
         success = False
         last_output = ""
         quota_hit = False
         for _attempt in range(1, max_retries + 1):
-            if _is_cancel_requested(db, run):
-                return False
+            with lock:
+                if _is_cancel_requested(db, run):
+                    return False
             ok, output = copyto(src, dst, rclone_cfg)
             last_output = output
             if ok:
@@ -325,17 +336,20 @@ def _copy_one(
                 quota_hit = True
                 break
             if is_rate_limited(output):
-                _set_run_progress(
-                    db,
-                    run,
-                    message=f"Rate limit 429 — esperando {sleep_429}s...",
-                    current_file=rel,
-                )
+                with lock:
+                    _set_run_progress(
+                        db,
+                        run,
+                        message=f"Rate limit 429 — esperando {sleep_429}s...",
+                        current_file=rel,
+                    )
                 send_telegram(
                     f"⚠️ 429 en sync <b>{run.sync_name}</b>\nArchivo: {rel}\nEspero {sleep_429}s",
                     telegram_cfg,
                 )
-                if _sleep_with_cancel(db, run, sleep_429):
+                with lock:
+                    cancelled = _sleep_with_cancel(db, run, sleep_429)
+                if cancelled:
                     return False
                 continue
             time.sleep(min(5, max(1, sleep_between)))
@@ -343,45 +357,129 @@ def _copy_one(
         if success:
             if rotator and rotator.enabled and acc is not None:
                 rotator.record_upload(acc, size)
-            counters["copied"] += 1
-            _record_event(
-                db,
-                run.id,
-                rel,
-                "copied",
-                f"{src} → {dst}",
-                size=size,
-            )
+            with lock:
+                counters["copied"] += 1
+                _record_event(
+                    db,
+                    run.id,
+                    rel,
+                    "copied",
+                    f"{src} → {dst}",
+                    size=size,
+                )
             send_telegram(
                 f'✅ Copiado en <b>{run.sync_name}</b> [{account_label}]: "{rel}"',
                 telegram_cfg,
             )
-            if sleep_between > 0 and _sleep_with_cancel(db, run, sleep_between):
-                return False
+            if sleep_between > 0:
+                with lock:
+                    cancelled = _sleep_with_cancel(db, run, sleep_between)
+                if cancelled:
+                    return False
             return True
 
         if quota_hit and rotator and rotator.enabled and acc is not None:
             rotator.mark_exhausted(acc)
-            _record_event(
-                db,
-                run.id,
-                rel,
-                "quota",
-                f"Cuota en {acc.remote_name}; rotando. {last_output[-500:]}",
-                size=size,
-            )
+            with lock:
+                _record_event(
+                    db,
+                    run.id,
+                    rel,
+                    "quota",
+                    f"Cuota en {acc.remote_name}; rotando. {last_output[-500:]}",
+                    size=size,
+                )
             send_telegram(
                 f"⚠️ Cuota en <b>{acc.remote_name}</b> — salto a siguiente cuenta",
                 telegram_cfg,
             )
             continue
 
-        counters["errors"] += 1
-        _record_event(db, run.id, rel, "error", last_output[-3000:], size=size)
+        with lock:
+            counters["errors"] += 1
+            _record_event(db, run.id, rel, "error", last_output[-3000:], size=size)
         send_telegram(f'❌ Error copiando en <b>{run.sync_name}</b>: "{rel}"', telegram_cfg)
-        if sleep_between > 0 and _sleep_with_cancel(db, run, sleep_between):
-            return False
+        if sleep_between > 0:
+            with lock:
+                cancelled = _sleep_with_cancel(db, run, sleep_between)
+            if cancelled:
+                return False
         return True
+
+
+def _copy_pending(
+    db: Session,
+    run: SyncRun,
+    *,
+    pending: list[tuple[str, int]],
+    source_root: str,
+    dest_root: str,
+    max_retries: int,
+    sleep_between: int,
+    sleep_429: int,
+    rclone_cfg: dict,
+    telegram_cfg: dict,
+    counters: dict,
+    rotator: DestRotator | None,
+    concurrent: int,
+) -> bool:
+    """Copia la lista pendiente, en paralelo si concurrent > 1."""
+    if not pending:
+        return True
+    workers = max(1, min(16, int(concurrent or 1)))
+
+    if workers == 1:
+        for rel, size in pending:
+            src = join_remote(source_root, rel)
+            if not _copy_one(
+                db,
+                run,
+                src=src,
+                dest_root=dest_root,
+                rel=rel,
+                size=size,
+                max_retries=max_retries,
+                sleep_between=sleep_between,
+                sleep_429=sleep_429,
+                rclone_cfg=rclone_cfg,
+                telegram_cfg=telegram_cfg,
+                counters=counters,
+                rotator=rotator,
+            ):
+                return False
+        return True
+
+    db_lock = threading.Lock()
+    stop = threading.Event()
+
+    def job(rel: str, size: int) -> bool:
+        if stop.is_set():
+            return False
+        src = join_remote(source_root, rel)
+        ok = _copy_one(
+            db,
+            run,
+            src=src,
+            dest_root=dest_root,
+            rel=rel,
+            size=size,
+            max_retries=max_retries,
+            sleep_between=sleep_between,
+            sleep_429=sleep_429,
+            rclone_cfg=rclone_cfg,
+            telegram_cfg=telegram_cfg,
+            counters=counters,
+            rotator=rotator,
+            db_lock=db_lock,
+        )
+        if not ok:
+            stop.set()
+        return ok
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(job, rel, size) for rel, size in pending]
+        results = [f.result() for f in as_completed(futures)]
+    return all(results) and not stop.is_set()
 
 
 def _delete_one(
@@ -449,31 +547,32 @@ def _run_mirror(
     telegram_cfg: dict,
     counters: dict,
     rotator: DestRotator | None = None,
+    concurrent: int = 1,
 ) -> bool:
+    pending: list[tuple[str, int]] = []
     for rel, size in sorted(source_index.items()):
-        if _is_cancel_requested(db, run):
-            return False
         dest_size = dest_index.get(rel)
         if dest_size is not None and dest_size == size:
             counters["skipped"] += 1
             continue
-        src = join_remote(source_root, rel)
-        if not _copy_one(
-            db,
-            run,
-            src=src,
-            dest_root=dest_root,
-            rel=rel,
-            size=size,
-            max_retries=max_retries,
-            sleep_between=sleep_between,
-            sleep_429=sleep_429,
-            rclone_cfg=rclone_cfg,
-            telegram_cfg=telegram_cfg,
-            counters=counters,
-            rotator=rotator,
-        ):
-            return False
+        pending.append((rel, size))
+
+    if not _copy_pending(
+        db,
+        run,
+        pending=pending,
+        source_root=source_root,
+        dest_root=dest_root,
+        max_retries=max_retries,
+        sleep_between=sleep_between,
+        sleep_429=sleep_429,
+        rclone_cfg=rclone_cfg,
+        telegram_cfg=telegram_cfg,
+        counters=counters,
+        rotator=rotator,
+        concurrent=concurrent,
+    ):
+        return False
 
     # Deletes sobre carpeta compartida (cualquier cuenta canónica vale)
     for rel, size in sorted(dest_index.items()):
@@ -517,30 +616,32 @@ def _run_merge(
     telegram_cfg: dict,
     counters: dict,
     rotator: DestRotator | None = None,
+    concurrent: int = 1,
 ) -> bool:
+    pending: list[tuple[str, int]] = []
     for rel, size in sorted(index_b.items()):
-        if _is_cancel_requested(db, run):
-            return False
         if rel in index_a:
             counters["skipped"] += 1
             continue
-        src = join_remote(path_b, rel)
-        if not _copy_one(
-            db,
-            run,
-            src=src,
-            dest_root=path_a,
-            rel=rel,
-            size=size,
-            max_retries=max_retries,
-            sleep_between=sleep_between,
-            sleep_429=sleep_429,
-            rclone_cfg=rclone_cfg,
-            telegram_cfg=telegram_cfg,
-            counters=counters,
-            rotator=rotator,
-        ):
-            return False
+        pending.append((rel, size))
+
+    if not _copy_pending(
+        db,
+        run,
+        pending=pending,
+        source_root=path_b,
+        dest_root=path_a,
+        max_retries=max_retries,
+        sleep_between=sleep_between,
+        sleep_429=sleep_429,
+        rclone_cfg=rclone_cfg,
+        telegram_cfg=telegram_cfg,
+        counters=counters,
+        rotator=rotator,
+        concurrent=concurrent,
+    ):
+        return False
+    for rel, size in pending:
         index_a[rel] = size
 
     if not clean_b:
@@ -601,6 +702,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
         sleep_429 = get_sleep_after_429(db)
         max_retries = max(1, int(sync.max_retries or 3))
         sleep_between = max(0, int(sync.sleep_between_files or 0))
+        concurrent = max(1, min(16, int(getattr(sync, "concurrent_copies", 1) or 1)))
         rotator = DestRotator(db, sync)
 
         if sync.rotation_enabled and not rotator.accounts:
@@ -647,6 +749,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
                     telegram_cfg=telegram_cfg,
                     counters=counters,
                     rotator=rotator if rotator.enabled else None,
+                    concurrent=concurrent,
                 )
                 cancelled = not ok and _is_cancel_requested(db, run)
         else:
@@ -663,6 +766,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
                         f"▶️ Sync <b>{sync.name}</b> (sync)"
                         f"\n{source_root} → {dest_root}"
                         f"\nRotación: {'sí (' + str(len(rotator.accounts)) + ')' if rotator.enabled else 'no'}"
+                        f"\nParalelo: {concurrent}"
                     ),
                     telegram_cfg,
                 )
@@ -680,6 +784,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
                     telegram_cfg=telegram_cfg,
                     counters=counters,
                     rotator=rotator if rotator.enabled else None,
+                    concurrent=concurrent,
                 )
                 cancelled = not ok and _is_cancel_requested(db, run)
 
