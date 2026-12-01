@@ -4,7 +4,7 @@
 <div class="mb-8">
   <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Sync</p>
   <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">{% if is_edit %}Editar sincronización{% else %}Nueva sincronización{% endif %}</h1>
-  <p class="mt-1 text-sm text-white/50">Define carpetas A/B, modo de operación y ritmos de copia.</p>
+  <p class="mt-1 text-sm text-white/50">Define carpetas A/B, modo de operación, ritmo y rotación de cuentas destino.</p>
 </div>
 
 {% if verify_flash %}
@@ -13,7 +13,7 @@
 </div>
 {% endif %}
 
-<form method="post" action="{% if is_edit %}/syncs/{{ sync.id }}/edit{% else %}/syncs/new{% endif %}" class="space-y-6">
+<form method="post" action="{% if is_edit %}/syncs/{{ sync.id }}/edit{% else %}/syncs/new{% endif %}" class="space-y-6" id="sync-form">
   {% if is_edit and sync and sync.id %}
   <input type="hidden" name="sync_id" value="{{ sync.id }}" />
   {% endif %}
@@ -24,41 +24,19 @@
       <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Nombre</label>
       <input class="input-field w-full px-3 py-2 text-sm" name="name" required value="{{ sync.name if sync else '' }}" />
     </div>
-    <div>
+    <div id="field-path-a">
       <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta A (rclone)</label>
       <div class="flex flex-wrap gap-2">
-        <input id="path_a" class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="path_a" required placeholder="remote:ruta/carpeta" value="{{ sync.path_a if sync else '' }}" />
-        <button
-          type="submit"
-          class="btn-ghost px-3 py-2 text-[10px]"
-          formaction="/syncs/verify-path"
-          formmethod="post"
-          formnovalidate
-          name="verify_target"
-          value="a"
-        >Verificar</button>
+        <input id="path_a" class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="path_a" placeholder="remote:ruta/carpeta" value="{{ sync.path_a if sync else '' }}" />
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
       </div>
-      {% if verify_target == 'a' and verify_flash %}
-      <p class="mt-2 text-xs {% if verify_flash_ok %}text-[var(--accent)]{% else %}text-rose-300{% endif %}">{{ verify_flash }}</p>
-      {% endif %}
     </div>
-    <div>
+    <div id="field-path-b">
       <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta B (rclone)</label>
       <div class="flex flex-wrap gap-2">
-        <input id="path_b" class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="path_b" required placeholder="remote:ruta/carpeta" value="{{ sync.path_b if sync else '' }}" />
-        <button
-          type="submit"
-          class="btn-ghost px-3 py-2 text-[10px]"
-          formaction="/syncs/verify-path"
-          formmethod="post"
-          formnovalidate
-          name="verify_target"
-          value="b"
-        >Verificar</button>
+        <input id="path_b" class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="path_b" placeholder="remote:ruta/carpeta" value="{{ sync.path_b if sync else '' }}" />
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
       </div>
-      {% if verify_target == 'b' and verify_flash %}
-      <p class="mt-2 text-xs {% if verify_flash_ok %}text-[var(--accent)]{% else %}text-rose-300{% endif %}">{{ verify_flash }}</p>
-      {% endif %}
     </div>
     <label class="inline-flex items-center gap-2 text-xs text-white/70">
       <input type="checkbox" name="enabled" {% if not sync or sync.enabled %}checked{% endif %} />
@@ -88,6 +66,50 @@
       <input type="checkbox" name="clean_b" {% if sync and sync.clean_b %}checked{% endif %} />
       Limpiar B tras fusión (borra en B lo que exista en A con mismo tamaño)
     </label>
+  </section>
+
+  <section class="panel p-5 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">Rotación de destino</h2>
+      <label class="inline-flex items-center gap-2 text-xs text-white/70">
+        <input type="checkbox" name="rotation_enabled" id="rotation_enabled" {% if sync and sync.rotation_enabled %}checked{% endif %} />
+        Activar rotación de cuentas
+      </label>
+    </div>
+    <p class="text-xs text-white/45">Solo rota el lado donde se <b class="text-white/70">escriben</b> archivos nuevos. Todas las cuentas deben ver la misma carpeta compartida.</p>
+    <div id="rotation-fields" class="space-y-4">
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Remotes destino (uno por línea)</label>
+        <textarea class="input-field w-full px-3 py-2 text-sm font-mono" name="dest_remotes" rows="4" placeholder="usuario05&#10;usuario06&#10;usuario07">{{ dest_remotes_text }}</textarea>
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta compartida (sin remote)</label>
+        <div class="flex flex-wrap gap-2">
+          <input class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="dest_folder" placeholder="PELICULAS-2" value="{{ sync.dest_folder if sync else '' }}" />
+          <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="dest">Verificar 1ª</button>
+        </div>
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <div>
+          <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Tope por cuenta (GB)</label>
+          <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="quota_gb" value="{{ sync.quota_gb if sync else 720 }}" />
+        </div>
+        <div>
+          <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Sleep al cambiar cuenta (s)</label>
+          <input class="input-field w-full px-3 py-2 text-sm" type="number" min="0" name="sleep_between_accounts" value="{{ sync.sleep_between_accounts if sync else 120 }}" />
+        </div>
+      </div>
+      {% if is_edit and sync and sync.dest_accounts %}
+      <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-white/55">
+        <p class="mb-2 font-semibold uppercase tracking-wider text-white/70">Uso acumulado</p>
+        <ul class="space-y-1">
+          {% for a in sync.dest_accounts %}
+          <li><span class="text-white/80">{{ a.remote_name }}</span> — {{ '%.2f'|format(a.bytes_uploaded / 1073741824) }} GiB</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
   </section>
 
   <section class="panel p-5">
@@ -126,7 +148,14 @@
     document.getElementById("opt-invert").style.opacity = mode === "sync" ? "1" : "0.35";
     document.getElementById("opt-clean").style.opacity = mode === "merge" ? "1" : "0.35";
   }
+  function rotationUi() {
+    const on = document.getElementById("rotation_enabled")?.checked;
+    const box = document.getElementById("rotation-fields");
+    if (box) box.style.opacity = on ? "1" : "0.4";
+  }
   document.querySelectorAll('input[name="mode"]').forEach((el) => el.addEventListener("change", syncModeUi));
+  document.getElementById("rotation_enabled")?.addEventListener("change", rotationUi);
   syncModeUi();
+  rotationUi();
 </script>
 {% endblock %}

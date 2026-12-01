@@ -78,10 +78,19 @@
             {% if sync.mode == 'merge' %}fusión{% else %}sync{% endif %}
             {% if sync.mode == 'sync' and sync.invert %} · invertido{% endif %}
             {% if sync.mode == 'merge' and sync.clean_b %} · limpiar B{% endif %}
+            {% if sync.rotation_enabled %} · rotación{% endif %}
           </span>
         </div>
-        <p class="mt-2 break-all text-xs text-white/45"><span class="text-white/70">A</span> {{ sync.path_a }}</p>
-        <p class="mt-1 break-all text-xs text-white/45"><span class="text-white/70">B</span> {{ sync.path_b }}</p>
+        <p class="mt-2 break-all text-xs text-white/45"><span class="text-white/70">A</span> {{ sync.path_a or '—' }}</p>
+        <p class="mt-1 break-all text-xs text-white/45"><span class="text-white/70">B</span> {{ sync.path_b or '—' }}</p>
+        {% if sync.rotation_enabled %}
+        <p class="mt-1 break-all text-xs text-white/45">
+          <span class="text-white/70">Pool</span>
+          {% for a in sync.dest_accounts %}{{ a.remote_name }}{% if not loop.last %}, {% endif %}{% endfor %}
+          · carpeta <span class="text-white/70">{{ sync.dest_folder }}</span>
+          · tope {{ sync.quota_gb }} GB
+        </p>
+        {% endif %}
         {% if last %}
         <p class="mt-3 text-xs text-white/50">
           Última: <a class="text-[var(--accent)] hover:underline" href="/runs/{{ last.id }}">#{{ last.id }}</a>
@@ -104,6 +113,11 @@
           <input type="hidden" name="target" value="b" />
           <button class="btn-ghost px-3 py-2 text-[10px]" type="submit">Probar B</button>
         </form>
+        {% if sync.rotation_enabled %}
+        <form action="/syncs/{{ sync.id }}/reset-quota" method="post" onsubmit="return confirm('¿Reiniciar contadores de cuota de esta sync?');">
+          <button class="btn-ghost px-3 py-2 text-[10px]" type="submit">Reset cuota</button>
+        </form>
+        {% endif %}
         <form action="/syncs/{{ sync.id }}/delete" method="post" onsubmit="return confirm('¿Eliminar esta sincronización?');">
           <button class="btn-ghost px-3 py-2 text-[10px] text-rose-200 border-rose-400/30" type="submit">Borrar</button>
         </form>

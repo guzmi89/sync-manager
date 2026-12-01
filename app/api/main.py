@@ -11,8 +11,9 @@ from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.db_bootstrap import ensure_schema
 from app.core.notifier import send_telegram
-from app.core.rclone_client import test_remote
+from app.core.rclone_client import remote_root, test_remote
 from app.core.retention import available_day_options, day_bounds_utc, parse_selected_day, purge_old_history
+from app.core.rotation import parse_remote_list, replace_dest_accounts, reset_quota_counters
 from app.core.runtime_settings import (
     bootstrap_runtime_settings,
     get_all_panel_settings,
@@ -96,10 +97,17 @@ def _parse_sync_form(
     schedule_seconds: int,
     sleep_between_files: int,
     max_retries: int,
+    rotation_enabled: str | None = None,
+    dest_folder: str = "",
+    quota_gb: int = 720,
+    sleep_between_accounts: int = 120,
+    dest_remotes: str = "",
 ) -> dict:
     cleaned_mode = (mode or "sync").strip().lower()
     if cleaned_mode not in {"sync", "merge"}:
         cleaned_mode = "sync"
+    rotation = rotation_enabled == "on"
+    remotes = parse_remote_list(dest_remotes) if rotation else []
     return {
         "name": name.strip(),
         "path_a": path_a.strip(),
@@ -112,7 +120,42 @@ def _parse_sync_form(
         "schedule_seconds": max(5, int(schedule_seconds)),
         "sleep_between_files": max(0, int(sleep_between_files)),
         "max_retries": max(1, int(max_retries)),
+        "rotation_enabled": rotation,
+        "dest_folder": dest_folder.strip().lstrip("/"),
+        "quota_gb": max(1, int(quota_gb or 720)),
+        "sleep_between_accounts": max(0, int(sleep_between_accounts or 0)),
+        "dest_remotes": remotes,
     }
+
+
+def _validate_sync_data(data: dict) -> str | None:
+    if not data["name"]:
+        return "El nombre es obligatorio."
+    if data["rotation_enabled"]:
+        if not data["dest_remotes"]:
+            return "Con rotación debes indicar al menos un remote destino."
+        if not data["dest_folder"]:
+            return "Con rotación debes indicar la carpeta compartida de destino."
+        side = "a" if (data["mode"] == "merge" or data["invert"]) else "b"
+        if side == "b" and not data["path_a"]:
+            return "Indica la carpeta origen (A)."
+        if side == "a" and not data["path_b"]:
+            return "Indica la carpeta origen de lectura (B)."
+    else:
+        if not data["path_a"] or not data["path_b"]:
+            return "Nombre, A y B son obligatorios."
+    return None
+
+
+def _apply_sync_data(db: Session, sync: SyncConfig, data: dict) -> None:
+    remotes = data.pop("dest_remotes", [])
+    for key, value in data.items():
+        setattr(sync, key, value)
+    if data.get("rotation_enabled"):
+        replace_dest_accounts(db, sync, remotes)
+    else:
+        sync.dest_accounts.clear()
+        sync.dest_folder = ""
 
 
 @app.get("/health")
@@ -147,10 +190,14 @@ def api_create_sync(
     _require_auth(request)
     if db.query(SyncConfig).filter(SyncConfig.name == payload.name.strip()).first():
         raise HTTPException(status_code=409, detail="Ya existe una sync con ese nombre")
-    sync = SyncConfig(**payload.model_dump())
+    data = payload.model_dump()
+    remotes = data.pop("dest_remotes", []) or []
+    sync = SyncConfig(**{k: v for k, v in data.items()})
     sync.name = sync.name.strip()
-    sync.path_a = sync.path_a.strip()
-    sync.path_b = sync.path_b.strip()
+    sync.path_a = (sync.path_a or "").strip()
+    sync.path_b = (sync.path_b or "").strip()
+    if sync.rotation_enabled:
+        replace_dest_accounts(db, sync, remotes)
     db.add(sync)
     db.commit()
     db.refresh(sync)
@@ -172,8 +219,19 @@ def api_update_sync(
     )
     if dup:
         raise HTTPException(status_code=409, detail="Ya existe una sync con ese nombre")
-    for key, value in payload.model_dump().items():
+    data = payload.model_dump()
+    remotes = data.pop("dest_remotes", []) or []
+    prev_bytes = {a.remote_name: a.bytes_uploaded for a in sync.dest_accounts}
+    for key, value in data.items():
         setattr(sync, key, value.strip() if isinstance(value, str) else value)
+    if sync.rotation_enabled:
+        replace_dest_accounts(db, sync, remotes)
+        for acc in sync.dest_accounts:
+            if acc.remote_name in prev_bytes:
+                acc.bytes_uploaded = prev_bytes[acc.remote_name]
+    else:
+        sync.dest_accounts.clear()
+        sync.dest_folder = ""
     db.commit()
     db.refresh(sync)
     return sync
@@ -398,13 +456,26 @@ def _sync_form_context(request: Request, db: Session, *, sync: SyncConfig | None
             "schedule_seconds": 3600,
             "sleep_between_files": 8,
             "max_retries": 3,
+            "rotation_enabled": False,
+            "dest_folder": "",
+            "quota_gb": 720,
+            "sleep_between_accounts": 120,
+            "dest_remotes_text": "",
+            "dest_accounts": [],
         }, **draft})()
+    dest_remotes_text = ""
+    if form_sync is not None:
+        if getattr(form_sync, "dest_remotes_text", None):
+            dest_remotes_text = form_sync.dest_remotes_text
+        elif getattr(form_sync, "dest_accounts", None):
+            dest_remotes_text = "\n".join(a.remote_name for a in form_sync.dest_accounts)
     return {
         "sync": form_sync,
         "form_mode": form_mode,
         "verify_flash": verify_flash,
         "verify_flash_ok": verify_flash_ok,
         "verify_target": verify_target,
+        "dest_remotes_text": dest_remotes_text,
         **_base_ui_context(request, db),
     }
 
@@ -424,8 +495,8 @@ def sync_new_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespon
 def sync_create(
     request: Request,
     name: str = Form(...),
-    path_a: str = Form(...),
-    path_b: str = Form(...),
+    path_a: str = Form(""),
+    path_b: str = Form(""),
     mode: str = Form("sync"),
     invert: str | None = Form(default=None),
     clean_b: str | None = Form(default=None),
@@ -434,6 +505,11 @@ def sync_create(
     schedule_seconds: int = Form(3600),
     sleep_between_files: int = Form(8),
     max_retries: int = Form(3),
+    rotation_enabled: str | None = Form(default=None),
+    dest_folder: str = Form(""),
+    quota_gb: int = Form(720),
+    sleep_between_accounts: int = Form(120),
+    dest_remotes: str = Form(""),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     if not _require_auth_ui(request):
@@ -451,9 +527,15 @@ def sync_create(
         schedule_seconds=schedule_seconds,
         sleep_between_files=sleep_between_files,
         max_retries=max_retries,
+        rotation_enabled=rotation_enabled,
+        dest_folder=dest_folder,
+        quota_gb=quota_gb,
+        sleep_between_accounts=sleep_between_accounts,
+        dest_remotes=dest_remotes,
     )
-    if not data["name"] or not data["path_a"] or not data["path_b"]:
-        request.session["flash"] = "Nombre, A y B son obligatorios."
+    err = _validate_sync_data(data)
+    if err:
+        request.session["flash"] = err
         request.session["flash_ok"] = False
         return RedirectResponse(url="/syncs/new", status_code=303)
     if db.query(SyncConfig).filter(SyncConfig.name == data["name"]).first():
@@ -461,7 +543,9 @@ def sync_create(
         request.session["flash_ok"] = False
         return RedirectResponse(url="/syncs/new", status_code=303)
 
-    db.add(SyncConfig(**data))
+    sync = SyncConfig()
+    _apply_sync_data(db, sync, data)
+    db.add(sync)
     db.commit()
     request.session["flash"] = "Sincronización creada."
     request.session["flash_ok"] = True
@@ -487,8 +571,8 @@ def sync_update(
     sync_id: int,
     request: Request,
     name: str = Form(...),
-    path_a: str = Form(...),
-    path_b: str = Form(...),
+    path_a: str = Form(""),
+    path_b: str = Form(""),
     mode: str = Form("sync"),
     invert: str | None = Form(default=None),
     clean_b: str | None = Form(default=None),
@@ -497,6 +581,11 @@ def sync_update(
     schedule_seconds: int = Form(3600),
     sleep_between_files: int = Form(8),
     max_retries: int = Form(3),
+    rotation_enabled: str | None = Form(default=None),
+    dest_folder: str = Form(""),
+    quota_gb: int = Form(720),
+    sleep_between_accounts: int = Form(120),
+    dest_remotes: str = Form(""),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     if not _require_auth_ui(request):
@@ -517,7 +606,17 @@ def sync_update(
         schedule_seconds=schedule_seconds,
         sleep_between_files=sleep_between_files,
         max_retries=max_retries,
+        rotation_enabled=rotation_enabled,
+        dest_folder=dest_folder,
+        quota_gb=quota_gb,
+        sleep_between_accounts=sleep_between_accounts,
+        dest_remotes=dest_remotes,
     )
+    err = _validate_sync_data(data)
+    if err:
+        request.session["flash"] = err
+        request.session["flash_ok"] = False
+        return RedirectResponse(url=f"/syncs/{sync_id}/edit", status_code=303)
     dup = (
         db.query(SyncConfig)
         .filter(SyncConfig.name == data["name"], SyncConfig.id != sync_id)
@@ -528,11 +627,28 @@ def sync_update(
         request.session["flash_ok"] = False
         return RedirectResponse(url=f"/syncs/{sync_id}/edit", status_code=303)
 
-    for key, value in data.items():
-        setattr(sync, key, value)
+    # Preservar bytes_uploaded al reordenar mismas cuentas
+    prev_bytes = {a.remote_name: a.bytes_uploaded for a in sync.dest_accounts}
+    _apply_sync_data(db, sync, data)
+    if sync.rotation_enabled:
+        for acc in sync.dest_accounts:
+            if acc.remote_name in prev_bytes:
+                acc.bytes_uploaded = prev_bytes[acc.remote_name]
     db.commit()
     request.session["flash"] = "Sincronización actualizada."
     request.session["flash_ok"] = True
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/syncs/{sync_id}/reset-quota")
+def sync_reset_quota(sync_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if sync:
+        n = reset_quota_counters(db, sync)
+        request.session["flash"] = f"Contadores de cuota reiniciados ({n} cuentas)."
+        request.session["flash_ok"] = True
     return RedirectResponse(url="/", status_code=303)
 
 
@@ -578,15 +694,33 @@ def sync_verify_path(
     schedule_seconds: int = Form(3600),
     sleep_between_files: int = Form(8),
     max_retries: int = Form(3),
+    rotation_enabled: str | None = Form(default=None),
+    dest_folder: str = Form(""),
+    quota_gb: int = Form(720),
+    sleep_between_accounts: int = Form(120),
+    dest_remotes: str = Form(""),
     sync_id: str = Form(""),
 ) -> RedirectResponse:
-    """Verifica A/B con la cookie de sesión del formulario (sin depender de /api JSON)."""
+    """Verifica A/B/pool con la cookie de sesión del formulario."""
     if not _require_auth_ui(request):
         return RedirectResponse(url="/login", status_code=303)
 
     which = (verify_target or "").strip().lower()
-    remote = path_a.strip() if which == "a" else path_b.strip() if which == "b" else ""
-    label = "A" if which == "a" else "B" if which == "b" else "?"
+    remotes = parse_remote_list(dest_remotes)
+    folder = dest_folder.strip().lstrip("/")
+
+    if which == "a":
+        remote, label = path_a.strip(), "A"
+    elif which == "b":
+        remote, label = path_b.strip(), "B"
+    elif which == "dest":
+        if not remotes or not folder:
+            remote, label = "", "Destino (pool)"
+        else:
+            remote = remote_root(remotes[0], folder)
+            label = f"Destino ({remotes[0]})"
+    else:
+        remote, label = "", "?"
 
     if not remote:
         ok, detail = False, "Ruta vacía"
@@ -594,7 +728,7 @@ def sync_verify_path(
         ok, detail = test_remote(remote)
 
     request.session["verify_flash"] = (
-        f"Carpeta {label} OK ({remote}): {detail}" if ok else f"Carpeta {label} falló ({remote or '—'}): {detail}"
+        f"{label} OK ({remote}): {detail}" if ok else f"{label} falló ({remote or '—'}): {detail}"
     )
     request.session["verify_flash_ok"] = ok
     request.session["verify_target"] = which
@@ -610,6 +744,11 @@ def sync_verify_path(
         "schedule_seconds": max(5, int(schedule_seconds or 3600)),
         "sleep_between_files": max(0, int(sleep_between_files or 0)),
         "max_retries": max(1, int(max_retries or 3)),
+        "rotation_enabled": rotation_enabled == "on",
+        "dest_folder": folder,
+        "quota_gb": max(1, int(quota_gb or 720)),
+        "sleep_between_accounts": max(0, int(sleep_between_accounts or 0)),
+        "dest_remotes_text": dest_remotes,
     }
 
     sid = (sync_id or "").strip()

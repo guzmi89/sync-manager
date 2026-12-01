@@ -8,6 +8,11 @@ class RcloneError(RuntimeError):
 
 
 _RATE_LIMIT_RE = re.compile(r"activityLimitReached|429\s+Too\s+Many\s+Requests", re.IGNORECASE)
+_QUOTA_RE = re.compile(
+    r"storageQuotaExceeded|quotaExceeded|uploadLimitExceeded|dailyLimitExceeded|"
+    r"userRateLimitExceeded|exceeded.{0,40}quota|quota.{0,40}exceeded",
+    re.IGNORECASE,
+)
 
 
 def _run_rclone(args: list[str], timeout: int | None = None) -> subprocess.CompletedProcess[str]:
@@ -28,6 +33,21 @@ def join_remote(base: str, relative: str) -> str:
 
 def is_rate_limited(output: str) -> bool:
     return bool(_RATE_LIMIT_RE.search(output or ""))
+
+
+def is_quota_exceeded(output: str) -> bool:
+    return bool(_QUOTA_RE.search(output or ""))
+
+
+def remote_root(remote_name: str, folder: str) -> str:
+    """Construye remote:carpeta a partir del nombre de remote y carpeta compartida."""
+    name = (remote_name or "").strip().rstrip(":")
+    folder_clean = (folder or "").strip().lstrip("/")
+    if not name:
+        return ""
+    if not folder_clean:
+        return f"{name}:"
+    return f"{name}:{folder_clean}"
 
 
 def lsjson(remote: str) -> list[dict]:

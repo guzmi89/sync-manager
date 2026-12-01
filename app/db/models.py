@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -11,8 +11,8 @@ class SyncConfig(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(120), unique=True, index=True)
-    path_a: Mapped[str] = mapped_column(Text)
-    path_b: Mapped[str] = mapped_column(Text)
+    path_a: Mapped[str] = mapped_column(Text, default="")
+    path_b: Mapped[str] = mapped_column(Text, default="")
     # sync = espejo; merge = fusionar B → A
     mode: Mapped[str] = mapped_column(String(20), default="sync", index=True)
     # Solo sync: si True, A se iguala a B (origen=B, destino=A)
@@ -24,12 +24,40 @@ class SyncConfig(Base):
     schedule_seconds: Mapped[int] = mapped_column(Integer, default=3600)
     sleep_between_files: Mapped[int] = mapped_column(Integer, default=8)
     max_retries: Mapped[int] = mapped_column(Integer, default=3)
+
+    # Rotación de cuentas en el destino de escritura
+    rotation_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    dest_folder: Mapped[str] = mapped_column(Text, default="")
+    quota_gb: Mapped[int] = mapped_column(Integer, default=720)
+    sleep_between_accounts: Mapped[int] = mapped_column(Integer, default=120)
+
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
     runs: Mapped[list["SyncRun"]] = relationship(back_populates="sync")
+    dest_accounts: Mapped[list["SyncDestAccount"]] = relationship(
+        back_populates="sync",
+        cascade="all, delete-orphan",
+        order_by="SyncDestAccount.sort_order",
+    )
+
+
+class SyncDestAccount(Base):
+    __tablename__ = "sync_dest_accounts"
+    __table_args__ = (UniqueConstraint("sync_id", "remote_name", name="uq_sync_remote"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    sync_id: Mapped[int] = mapped_column(ForeignKey("sync_configs.id"), index=True)
+    remote_name: Mapped[str] = mapped_column(String(120))  # sin ":" final, ej. usuario05
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    bytes_uploaded: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    sync: Mapped["SyncConfig"] = relationship(back_populates="dest_accounts")
 
 
 class SyncRun(Base):

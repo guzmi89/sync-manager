@@ -5,8 +5,8 @@ from pydantic import BaseModel
 
 class SyncConfigCreate(BaseModel):
     name: str
-    path_a: str
-    path_b: str
+    path_a: str = ""
+    path_b: str = ""
     mode: str = "sync"
     invert: bool = False
     clean_b: bool = False
@@ -15,10 +15,27 @@ class SyncConfigCreate(BaseModel):
     schedule_seconds: int = 3600
     sleep_between_files: int = 8
     max_retries: int = 3
+    rotation_enabled: bool = False
+    dest_folder: str = ""
+    quota_gb: int = 720
+    sleep_between_accounts: int = 120
+    dest_remotes: list[str] = []
 
 
 class SyncConfigUpdate(SyncConfigCreate):
     pass
+
+
+class DestAccountOut(BaseModel):
+    id: int
+    remote_name: str
+    sort_order: int
+    enabled: bool
+    bytes_uploaded: int
+    last_used_at: datetime | None = None
+
+    class Config:
+        from_attributes = True
 
 
 class SyncConfigOut(BaseModel):
@@ -34,6 +51,11 @@ class SyncConfigOut(BaseModel):
     schedule_seconds: int
     sleep_between_files: int
     max_retries: int
+    rotation_enabled: bool
+    dest_folder: str
+    quota_gb: int
+    sleep_between_accounts: int
+    dest_accounts: list[DestAccountOut] = []
     created_at: datetime
     updated_at: datetime
 
