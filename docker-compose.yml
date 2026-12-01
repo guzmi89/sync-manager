@@ -1,0 +1,76 @@
+x-app-environment: &app-environment
+  APP_NAME: Sync-Manager
+  APP_ENV: prod
+  TIMEZONE: Europe/Madrid
+  DATABASE_URL: postgresql+psycopg2://syncmanager:syncmanager@db:5432/syncmanager
+  API_BASE_URL: http://api:8000
+  ADMIN_USERNAME: admin
+  ADMIN_PASSWORD: change-me-admin-password
+  SESSION_SECRET_KEY: change-me-super-secret
+  SCHEDULER_TOKEN: change-me
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: syncmanager
+      POSTGRES_USER: syncmanager
+      POSTGRES_PASSWORD: syncmanager
+    ports:
+      # Host 5433 para no chocar con otro Postgres (p. ej. Copy Novedades en 5432)
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U syncmanager -d syncmanager"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: guzmi/sync-manager:latest
+    build: .
+    command: uvicorn app.api.main:app --host 0.0.0.0 --port 8000
+    environment:
+      <<: *app-environment
+    ports:
+      # Host 8100 para coexistir con Copy Novedades en 8000
+      - "8100:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    volumes:
+      - /root/.config/rclone:/root/.config/rclone
+
+  worker:
+    image: guzmi/sync-manager:latest
+    build: .
+    command: python -m app.worker.main
+    environment:
+      <<: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    volumes:
+      - /root/.config/rclone:/root/.config/rclone
+
+  scheduler:
+    image: guzmi/sync-manager:latest
+    build: .
+    command: python -m app.scheduler.main
+    environment:
+      <<: *app-environment
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pg_data:

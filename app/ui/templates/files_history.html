@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Archivos</p>
+    <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">Historial de archivos</h1>
+    <p class="mt-1 text-sm text-white/50">Log de copias/borrados y otros eventos del día.</p>
+  </div>
+  <form method="get" class="flex items-center gap-2">
+    <select name="day" class="input-field px-3 py-2 text-sm" onchange="this.form.submit()">
+      {% for d in day_options %}
+      <option value="{{ d }}" {% if d == selected_day %}selected{% endif %}>{{ d }}</option>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+
+<div class="mb-4 grid gap-3 sm:grid-cols-2">
+  <div class="panel p-4">
+    <p class="text-[10px] uppercase tracking-wider text-white/45">Copied / deleted</p>
+    <p class="mt-1 text-2xl font-bold">{{ copied_count }}</p>
+  </div>
+  <div class="panel p-4">
+    <p class="text-[10px] uppercase tracking-wider text-white/45">Otros</p>
+    <p class="mt-1 text-2xl font-bold">{{ discarded_count }}</p>
+  </div>
+</div>
+
+<section class="panel mb-6 overflow-hidden">
+  <h2 class="border-b border-white/10 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">Copiados / eliminados</h2>
+  <ul class="max-h-[28rem] divide-y divide-white/5 overflow-auto text-sm">
+    {% for e in copied %}
+    <li class="px-4 py-3">
+      <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
+      <span class="ml-2 break-all">{{ e.path }}</span>
+      <span class="ml-2 text-xs text-white/35">{{ e.size }} B</span>
+    </li>
+    {% else %}
+    <li class="px-4 py-8 text-center text-white/40">Sin movimientos este día.</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="panel overflow-hidden">
+  <h2 class="border-b border-white/10 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">Otros eventos</h2>
+  <ul class="max-h-[28rem] divide-y divide-white/5 overflow-auto text-sm">
+    {% for e in discarded %}
+    <li class="px-4 py-3">
+      <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
+      <span class="ml-2 break-all">{{ e.path }}</span>
+    </li>
+    {% else %}
+    <li class="px-4 py-8 text-center text-white/40">Sin otros eventos.</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

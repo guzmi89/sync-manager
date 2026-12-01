@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8">
+  <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">System</p>
+  <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">Configuración</h1>
+  <p class="mt-1 text-sm text-white/50">Ajustes globales. Las syncs A/B se configuran en el dashboard.</p>
+</div>
+
+{% if flash %}
+<div class="mb-4 rounded-xl border px-4 py-3 text-sm {% if flash_ok %}border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]{% else %}border-rose-400/30 bg-rose-500/10 text-rose-200{% endif %}">
+  {{ flash }}
+</div>
+{% endif %}
+
+<form action="/settings" method="post" class="space-y-6">
+  <section class="panel p-5">
+    <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">Operación</h2>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Poll worker (s)</label>
+        <input type="number" min="1" name="worker_poll_seconds" value="{{ worker_poll_seconds }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Poll scheduler (s)</label>
+        <input type="number" min="5" name="scheduler_poll_seconds" value="{{ scheduler_poll_seconds }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Espera tras 429 (s)</label>
+        <input type="number" min="30" name="sleep_after_429" value="{{ sleep_after_429 }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Tema</label>
+        <input type="hidden" name="ui_theme" id="ui_theme_input" value="{{ ui_theme }}" />
+        <button type="button" id="theme_toggle_btn" class="btn-ghost w-full px-3 py-2 text-xs">
+          {% if ui_theme == "green" %}ZincDrive Green{% else %}Neutral Dark{% endif %}
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel p-5">
+    <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">Telegram</h2>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="md:col-span-2">
+        <label class="inline-flex items-center gap-2 text-xs text-white/70">
+          <input type="checkbox" name="telegram_enabled" {% if telegram_enabled %}checked{% endif %} />
+          Activar notificaciones
+        </label>
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Bot token</label>
+        <input type="password" name="telegram_token" value="{{ telegram_token }}" class="input-field w-full px-3 py-2 text-sm" autocomplete="off" />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Chat ID</label>
+        <input type="text" name="telegram_chat_id" value="{{ telegram_chat_id }}" class="input-field w-full px-3 py-2 text-sm" />
+      </div>
+      <div>
+        <button type="submit" formaction="/settings/telegram-test" class="btn-ghost px-4 py-2 text-[10px]">Enviar test</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel p-5">
+    <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">rclone (cuotas / 1 en 1)</h2>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">transfers</label>
+        <input type="number" min="1" name="rclone_transfers" value="{{ rclone_transfers }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">checkers</label>
+        <input type="number" min="1" name="rclone_checkers" value="{{ rclone_checkers }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">retries</label>
+        <input type="number" min="1" name="rclone_retries" value="{{ rclone_retries }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">low-level-retries</label>
+        <input type="number" min="1" name="rclone_low_level_retries" value="{{ rclone_low_level_retries }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">timeout</label>
+        <input type="text" name="rclone_timeout" value="{{ rclone_timeout }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">contimeout</label>
+        <input type="text" name="rclone_contimeout" value="{{ rclone_contimeout }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">buffer-size</label>
+        <input type="text" name="rclone_buffer_size" value="{{ rclone_buffer_size }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">tpslimit</label>
+        <input type="text" name="rclone_tpslimit" value="{{ rclone_tpslimit }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">tpslimit-burst</label>
+        <input type="text" name="rclone_tpslimit_burst" value="{{ rclone_tpslimit_burst }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">drive-chunk-size</label>
+        <input type="text" name="rclone_drive_chunk_size" value="{{ rclone_drive_chunk_size }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">onedrive-chunk-size</label>
+        <input type="text" name="rclone_onedrive_chunk_size" value="{{ rclone_onedrive_chunk_size }}" class="input-field w-full px-3 py-2 text-sm" required />
+      </div>
+    </div>
+  </section>
+
+  <button type="submit" class="btn-primary px-4 py-2 text-xs">Guardar</button>
+</form>
+
+<script>
+  const btn = document.getElementById("theme_toggle_btn");
+  const input = document.getElementById("ui_theme_input");
+  btn?.addEventListener("click", () => {
+    const next = input.value === "green" ? "neutral" : "green";
+    input.value = next;
+    btn.textContent = next === "green" ? "ZincDrive Green" : "Neutral Dark";
+  });
+</script>
+{% endblock %}

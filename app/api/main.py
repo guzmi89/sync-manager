@@ -1,0 +1,752 @@
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.core.config import settings
+from app.core.database import SessionLocal, get_db
+from app.core.db_bootstrap import ensure_schema
+from app.core.notifier import send_telegram
+from app.core.rclone_client import test_remote
+from app.core.retention import available_day_options, day_bounds_utc, parse_selected_day, purge_old_history
+from app.core.runtime_settings import (
+    bootstrap_runtime_settings,
+    get_all_panel_settings,
+    get_ui_theme,
+    upsert_runtime_settings,
+)
+from app.core.sync_service import (
+    enqueue_due_scheduled_runs,
+    enqueue_run,
+    get_running_run,
+    recover_interrupted_runs,
+    request_cancel_run,
+)
+from app.db.models import FileEvent, SyncConfig, SyncRun
+from app.db.schemas import RunCreate, RunOut, SyncConfigCreate, SyncConfigOut, SyncConfigUpdate
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
+FAVICON_PATH = STATIC_DIR / "favicon.svg"
+
+app = FastAPI(title=settings.app_name)
+app.add_middleware(SessionMiddleware, secret_key=settings.session_secret_key)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+templates = Jinja2Templates(directory="app/ui/templates")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(FAVICON_PATH, media_type="image/svg+xml")
+
+
+@app.on_event("startup")
+def startup() -> None:
+    ensure_schema()
+    db = SessionLocal()
+    try:
+        bootstrap_runtime_settings(db)
+        recover_interrupted_runs(db)
+        purge_old_history(db)
+    finally:
+        db.close()
+
+
+def _require_auth(request: Request) -> None:
+    if request.session.get("is_admin"):
+        return
+    raise HTTPException(status_code=401, detail="Not authenticated")
+
+
+def _require_auth_ui(request: Request) -> bool:
+    return bool(request.session.get("is_admin"))
+
+
+def _base_ui_context(request: Request, db: Session | None = None) -> dict:
+    ui_theme = "green"
+    if db is not None:
+        ui_theme = get_ui_theme(db)
+    return {
+        "admin_username": request.session.get("admin_username", "admin"),
+        "ui_theme": ui_theme,
+        "theme_is_green": ui_theme == "green",
+        "app_name": settings.app_name,
+    }
+
+
+def _parse_sync_form(
+    *,
+    name: str,
+    path_a: str,
+    path_b: str,
+    mode: str,
+    invert: str | None,
+    clean_b: str | None,
+    enabled: str | None,
+    schedule_enabled: str | None,
+    schedule_seconds: int,
+    sleep_between_files: int,
+    max_retries: int,
+) -> dict:
+    cleaned_mode = (mode or "sync").strip().lower()
+    if cleaned_mode not in {"sync", "merge"}:
+        cleaned_mode = "sync"
+    return {
+        "name": name.strip(),
+        "path_a": path_a.strip(),
+        "path_b": path_b.strip(),
+        "mode": cleaned_mode,
+        "invert": invert == "on" and cleaned_mode == "sync",
+        "clean_b": clean_b == "on" and cleaned_mode == "merge",
+        "enabled": enabled == "on",
+        "schedule_enabled": schedule_enabled == "on",
+        "schedule_seconds": max(5, int(schedule_seconds)),
+        "sleep_between_files": max(0, int(sleep_between_files)),
+        "max_retries": max(1, int(max_retries)),
+    }
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/api/status")
+def api_status(request: Request, db: Session = Depends(get_db)) -> dict:
+    _require_auth(request)
+    return {
+        "app_name": settings.app_name,
+        "syncs_total": db.query(SyncConfig).count(),
+        "syncs_enabled": db.query(SyncConfig).filter(SyncConfig.enabled.is_(True)).count(),
+        "runs_total": db.query(SyncRun).count(),
+        "runs_queued": db.query(SyncRun).filter(SyncRun.status == "queued").count(),
+        "runs_running": db.query(SyncRun).filter(SyncRun.status == "running").count(),
+        "ui_theme": get_ui_theme(db),
+    }
+
+
+@app.get("/api/syncs", response_model=list[SyncConfigOut])
+def api_list_syncs(request: Request, db: Session = Depends(get_db)) -> list[SyncConfig]:
+    _require_auth(request)
+    return db.query(SyncConfig).order_by(SyncConfig.name.asc()).all()
+
+
+@app.post("/api/syncs", response_model=SyncConfigOut)
+def api_create_sync(
+    payload: SyncConfigCreate, request: Request, db: Session = Depends(get_db)
+) -> SyncConfig:
+    _require_auth(request)
+    if db.query(SyncConfig).filter(SyncConfig.name == payload.name.strip()).first():
+        raise HTTPException(status_code=409, detail="Ya existe una sync con ese nombre")
+    sync = SyncConfig(**payload.model_dump())
+    sync.name = sync.name.strip()
+    sync.path_a = sync.path_a.strip()
+    sync.path_b = sync.path_b.strip()
+    db.add(sync)
+    db.commit()
+    db.refresh(sync)
+    return sync
+
+
+@app.put("/api/syncs/{sync_id}", response_model=SyncConfigOut)
+def api_update_sync(
+    sync_id: int, payload: SyncConfigUpdate, request: Request, db: Session = Depends(get_db)
+) -> SyncConfig:
+    _require_auth(request)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if not sync:
+        raise HTTPException(status_code=404, detail="Sync no encontrada")
+    dup = (
+        db.query(SyncConfig)
+        .filter(SyncConfig.name == payload.name.strip(), SyncConfig.id != sync_id)
+        .first()
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="Ya existe una sync con ese nombre")
+    for key, value in payload.model_dump().items():
+        setattr(sync, key, value.strip() if isinstance(value, str) else value)
+    db.commit()
+    db.refresh(sync)
+    return sync
+
+
+@app.delete("/api/syncs/{sync_id}")
+def api_delete_sync(sync_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
+    _require_auth(request)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if not sync:
+        raise HTTPException(status_code=404, detail="Sync no encontrada")
+    running = get_running_run(db)
+    if running and running.sync_id == sync_id:
+        raise HTTPException(status_code=409, detail="No se puede borrar una sync en ejecución")
+    db.delete(sync)
+    db.commit()
+    return {"deleted": True}
+
+
+@app.post("/api/runs/trigger", response_model=list[RunOut])
+def trigger_run(
+    payload: RunCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    x_scheduler_token: str | None = Header(default=None),
+) -> list[SyncRun]:
+    if payload.trigger == "scheduler":
+        if x_scheduler_token != settings.scheduler_token:
+            raise HTTPException(status_code=401, detail="Invalid scheduler token")
+        return enqueue_due_scheduled_runs(db)
+
+    _require_auth(request)
+    if not payload.sync_id:
+        raise HTTPException(status_code=400, detail="sync_id requerido")
+    try:
+        return [enqueue_run(db, sync_id=payload.sync_id, trigger=payload.trigger or "manual")]
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/runs", response_model=list[RunOut])
+def list_runs(
+    request: Request,
+    day: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[SyncRun]:
+    _require_auth(request)
+    selected_day = parse_selected_day(day)
+    start, end = day_bounds_utc(selected_day)
+    return (
+        db.query(SyncRun)
+        .filter(SyncRun.created_at >= start, SyncRun.created_at < end)
+        .order_by(SyncRun.created_at.desc())
+        .all()
+    )
+
+
+@app.get("/api/runs/{run_id}/events")
+def run_events(run_id: int, request: Request, db: Session = Depends(get_db)) -> list[dict]:
+    _require_auth(request)
+    events = db.query(FileEvent).filter(FileEvent.run_id == run_id).order_by(FileEvent.created_at.asc()).all()
+    return [
+        {
+            "path": e.path,
+            "status": e.status,
+            "detail": e.detail,
+            "size": e.size,
+            "created_at": e.created_at.isoformat(),
+        }
+        for e in events
+    ]
+
+
+@app.get("/api/runs/live")
+def runs_live(request: Request, db: Session = Depends(get_db)) -> dict:
+    _require_auth(request)
+    run = get_running_run(db)
+    if not run:
+        return {"active": False, "run": None, "events": [], "counts": {}}
+
+    events = (
+        db.query(FileEvent)
+        .filter(FileEvent.run_id == run.id)
+        .order_by(FileEvent.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    counts = {
+        "copied": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "copied").count(),
+        "deleted": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "deleted").count(),
+        "skipped": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "skipped").count(),
+        "error": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "error").count(),
+    }
+    return {
+        "active": True,
+        "run": {
+            "id": run.id,
+            "sync_id": run.sync_id,
+            "sync_name": run.sync_name,
+            "trigger": run.trigger,
+            "status": run.status,
+            "message": run.message,
+            "current_file": run.current_file or "",
+            "cancel_requested": bool(run.cancel_requested),
+            "started_at": run.started_at.isoformat() if run.started_at else None,
+            "created_at": run.created_at.isoformat(),
+        },
+        "events": [
+            {
+                "path": e.path,
+                "status": e.status,
+                "detail": e.detail,
+                "size": e.size,
+                "created_at": e.created_at.isoformat(),
+            }
+            for e in events
+        ],
+        "counts": counts,
+    }
+
+
+@app.post("/api/runs/{run_id}/cancel", response_model=RunOut)
+def api_cancel_run(run_id: int, request: Request, db: Session = Depends(get_db)) -> SyncRun:
+    _require_auth(request)
+    existing = db.query(SyncRun).filter(SyncRun.id == run_id).first()
+    if not existing:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if existing.status not in {"queued", "running"}:
+        raise HTTPException(status_code=409, detail="Run is not cancellable")
+    cancelled = request_cancel_run(db, run_id)
+    if not cancelled:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return cancelled
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request) -> HTMLResponse:
+    if request.session.get("is_admin"):
+        return RedirectResponse(url="/", status_code=303)
+    db = SessionLocal()
+    try:
+        return templates.TemplateResponse(request, "login.html", {"error": "", **_base_ui_context(request, db)})
+    finally:
+        db.close()
+
+
+@app.post("/login", response_class=HTMLResponse)
+def login_submit(request: Request, username: str = Form(...), password: str = Form(...)) -> HTMLResponse:
+    if username == settings.admin_username and password == settings.admin_password:
+        request.session["is_admin"] = True
+        request.session["admin_username"] = username
+        return RedirectResponse(url="/", status_code=303)
+    db = SessionLocal()
+    try:
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {"error": "Usuario o contraseña inválidos", **_base_ui_context(request, db)},
+        )
+    finally:
+        db.close()
+
+
+@app.post("/logout")
+def logout(request: Request) -> RedirectResponse:
+    request.session.clear()
+    return RedirectResponse(url="/login", status_code=303)
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    syncs = db.query(SyncConfig).order_by(SyncConfig.name.asc()).all()
+    latest_by_sync: dict[int, SyncRun] = {}
+    for sync in syncs:
+        last = (
+            db.query(SyncRun)
+            .filter(SyncRun.sync_id == sync.id)
+            .order_by(SyncRun.created_at.desc())
+            .first()
+        )
+        if last:
+            latest_by_sync[sync.id] = last
+
+    status = api_status(request, db)
+    flash = request.session.pop("flash", None)
+    flash_ok = request.session.pop("flash_ok", None)
+    return templates.TemplateResponse(
+        request,
+        "index.html",
+        {
+            "syncs": syncs,
+            "latest_by_sync": latest_by_sync,
+            "status": status,
+            "flash": flash,
+            "flash_ok": flash_ok,
+            **_base_ui_context(request, db),
+        },
+    )
+
+
+@app.get("/syncs/new", response_class=HTMLResponse)
+def sync_new_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "sync_form.html",
+        {"sync": None, "form_mode": "create", **_base_ui_context(request, db)},
+    )
+
+
+@app.post("/syncs/new")
+def sync_create(
+    request: Request,
+    name: str = Form(...),
+    path_a: str = Form(...),
+    path_b: str = Form(...),
+    mode: str = Form("sync"),
+    invert: str | None = Form(default=None),
+    clean_b: str | None = Form(default=None),
+    enabled: str | None = Form(default=None),
+    schedule_enabled: str | None = Form(default=None),
+    schedule_seconds: int = Form(3600),
+    sleep_between_files: int = Form(8),
+    max_retries: int = Form(3),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    data = _parse_sync_form(
+        name=name,
+        path_a=path_a,
+        path_b=path_b,
+        mode=mode,
+        invert=invert,
+        clean_b=clean_b,
+        enabled=enabled,
+        schedule_enabled=schedule_enabled,
+        schedule_seconds=schedule_seconds,
+        sleep_between_files=sleep_between_files,
+        max_retries=max_retries,
+    )
+    if not data["name"] or not data["path_a"] or not data["path_b"]:
+        request.session["flash"] = "Nombre, A y B son obligatorios."
+        request.session["flash_ok"] = False
+        return RedirectResponse(url="/syncs/new", status_code=303)
+    if db.query(SyncConfig).filter(SyncConfig.name == data["name"]).first():
+        request.session["flash"] = "Ya existe una sincronización con ese nombre."
+        request.session["flash_ok"] = False
+        return RedirectResponse(url="/syncs/new", status_code=303)
+
+    db.add(SyncConfig(**data))
+    db.commit()
+    request.session["flash"] = "Sincronización creada."
+    request.session["flash_ok"] = True
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.get("/syncs/{sync_id}/edit", response_class=HTMLResponse)
+def sync_edit_page(sync_id: int, request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if not sync:
+        return RedirectResponse(url="/", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "sync_form.html",
+        {"sync": sync, "form_mode": "edit", **_base_ui_context(request, db)},
+    )
+
+
+@app.post("/syncs/{sync_id}/edit")
+def sync_update(
+    sync_id: int,
+    request: Request,
+    name: str = Form(...),
+    path_a: str = Form(...),
+    path_b: str = Form(...),
+    mode: str = Form("sync"),
+    invert: str | None = Form(default=None),
+    clean_b: str | None = Form(default=None),
+    enabled: str | None = Form(default=None),
+    schedule_enabled: str | None = Form(default=None),
+    schedule_seconds: int = Form(3600),
+    sleep_between_files: int = Form(8),
+    max_retries: int = Form(3),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if not sync:
+        return RedirectResponse(url="/", status_code=303)
+
+    data = _parse_sync_form(
+        name=name,
+        path_a=path_a,
+        path_b=path_b,
+        mode=mode,
+        invert=invert,
+        clean_b=clean_b,
+        enabled=enabled,
+        schedule_enabled=schedule_enabled,
+        schedule_seconds=schedule_seconds,
+        sleep_between_files=sleep_between_files,
+        max_retries=max_retries,
+    )
+    dup = (
+        db.query(SyncConfig)
+        .filter(SyncConfig.name == data["name"], SyncConfig.id != sync_id)
+        .first()
+    )
+    if dup:
+        request.session["flash"] = "Ya existe una sincronización con ese nombre."
+        request.session["flash_ok"] = False
+        return RedirectResponse(url=f"/syncs/{sync_id}/edit", status_code=303)
+
+    for key, value in data.items():
+        setattr(sync, key, value)
+    db.commit()
+    request.session["flash"] = "Sincronización actualizada."
+    request.session["flash_ok"] = True
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/syncs/{sync_id}/delete")
+def sync_delete(sync_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if sync:
+        db.delete(sync)
+        db.commit()
+        request.session["flash"] = "Sincronización eliminada."
+        request.session["flash_ok"] = True
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/syncs/{sync_id}/run")
+def sync_run_now(sync_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    try:
+        enqueue_run(db, sync_id=sync_id, trigger="manual")
+        request.session["flash"] = "Ejecución encolada."
+        request.session["flash_ok"] = True
+    except ValueError:
+        request.session["flash"] = "No se pudo encolar: sync no encontrada."
+        request.session["flash_ok"] = False
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/syncs/{sync_id}/test")
+def sync_test_paths(
+    sync_id: int,
+    request: Request,
+    target: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    sync = db.query(SyncConfig).filter(SyncConfig.id == sync_id).first()
+    if not sync:
+        return RedirectResponse(url="/", status_code=303)
+    which = (target or "").strip().lower()
+    remote = sync.path_a if which == "a" else sync.path_b if which == "b" else ""
+    label = "A" if which == "a" else "B" if which == "b" else "?"
+    ok, detail = test_remote(remote)
+    request.session["flash"] = (
+        f"Carpeta {label} OK ({remote}): {detail}" if ok else f"Carpeta {label} falló ({remote}): {detail}"
+    )
+    request.session["flash_ok"] = ok
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.get("/runs", response_class=HTMLResponse)
+def runs_page(
+    request: Request,
+    day: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    day_options = available_day_options()
+    selected_day = parse_selected_day(day)
+    start, end = day_bounds_utc(selected_day)
+    runs = (
+        db.query(SyncRun)
+        .filter(SyncRun.created_at >= start, SyncRun.created_at < end)
+        .order_by(SyncRun.created_at.desc())
+        .all()
+    )
+    return templates.TemplateResponse(
+        request,
+        "runs.html",
+        {
+            "runs": runs,
+            "selected_day": selected_day,
+            "day_options": day_options,
+            **_base_ui_context(request, db),
+        },
+    )
+
+
+@app.get("/runs/{run_id}", response_class=HTMLResponse)
+def run_detail_page(run_id: int, request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    run = db.query(SyncRun).filter(SyncRun.id == run_id).first()
+    if not run:
+        return RedirectResponse(url="/runs", status_code=303)
+    events = (
+        db.query(FileEvent)
+        .filter(FileEvent.run_id == run.id)
+        .order_by(FileEvent.created_at.asc())
+        .all()
+    )
+    return templates.TemplateResponse(
+        request,
+        "run_detail.html",
+        {"run": run, "events": events, **_base_ui_context(request, db)},
+    )
+
+
+@app.get("/files-history", response_class=HTMLResponse)
+def files_history_page(
+    request: Request,
+    day: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    day_options = available_day_options()
+    selected_day = parse_selected_day(day)
+    start, end = day_bounds_utc(selected_day)
+
+    copied_events = (
+        db.query(FileEvent)
+        .filter(
+            FileEvent.status.in_(["copied", "deleted"]),
+            FileEvent.created_at >= start,
+            FileEvent.created_at < end,
+        )
+        .order_by(FileEvent.created_at.desc())
+        .all()
+    )
+    other_events = (
+        db.query(FileEvent)
+        .filter(
+            FileEvent.status.in_(["error", "skipped", "cancelled", "interrupted"]),
+            FileEvent.created_at >= start,
+            FileEvent.created_at < end,
+        )
+        .order_by(FileEvent.created_at.desc())
+        .limit(500)
+        .all()
+    )
+
+    return templates.TemplateResponse(
+        request,
+        "files_history.html",
+        {
+            "selected_day": selected_day,
+            "day_options": day_options,
+            "copied": copied_events,
+            "discarded": other_events,
+            "copied_count": len(copied_events),
+            "discarded_count": len(other_events),
+            **_base_ui_context(request, db),
+        },
+    )
+
+
+@app.post("/runs/{run_id}/cancel", response_class=HTMLResponse)
+def runs_cancel(run_id: int, request: Request, db: Session = Depends(get_db)) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    request_cancel_run(db, run_id)
+    return RedirectResponse(url="/", status_code=303)
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+    panel = get_all_panel_settings(db)
+    flash = request.session.pop("settings_flash", None)
+    flash_ok = request.session.pop("settings_flash_ok", None)
+    return templates.TemplateResponse(
+        request,
+        "settings.html",
+        {
+            **panel,
+            **_base_ui_context(request, db),
+            "flash": flash,
+            "flash_ok": flash_ok,
+        },
+    )
+
+
+@app.post("/settings")
+def settings_update(
+    request: Request,
+    worker_poll_seconds: int = Form(...),
+    scheduler_poll_seconds: int = Form(...),
+    sleep_after_429: int = Form(...),
+    ui_theme: str = Form(default="green"),
+    telegram_enabled: str | None = Form(default=None),
+    telegram_token: str = Form(default=""),
+    telegram_chat_id: str = Form(default=""),
+    rclone_timeout: str = Form(...),
+    rclone_contimeout: str = Form(...),
+    rclone_retries: int = Form(...),
+    rclone_low_level_retries: int = Form(...),
+    rclone_transfers: int = Form(...),
+    rclone_checkers: int = Form(...),
+    rclone_buffer_size: str = Form(...),
+    rclone_drive_chunk_size: str = Form(...),
+    rclone_onedrive_chunk_size: str = Form(...),
+    rclone_tpslimit: str = Form(...),
+    rclone_tpslimit_burst: str = Form(...),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    upsert_runtime_settings(
+        db,
+        {
+            "worker_poll_seconds": str(max(1, worker_poll_seconds)),
+            "scheduler_poll_seconds": str(max(5, scheduler_poll_seconds)),
+            "sleep_after_429": str(max(30, sleep_after_429)),
+            "ui_theme": "neutral" if ui_theme == "neutral" else "green",
+            "telegram_enabled": "true" if telegram_enabled == "on" else "false",
+            "telegram_token": telegram_token.strip(),
+            "telegram_chat_id": telegram_chat_id.strip(),
+            "rclone_timeout": rclone_timeout.strip() or "0",
+            "rclone_contimeout": rclone_contimeout.strip() or "1m",
+            "rclone_retries": str(max(1, rclone_retries)),
+            "rclone_low_level_retries": str(max(1, rclone_low_level_retries)),
+            "rclone_transfers": str(max(1, rclone_transfers)),
+            "rclone_checkers": str(max(1, rclone_checkers)),
+            "rclone_buffer_size": rclone_buffer_size.strip() or "16M",
+            "rclone_drive_chunk_size": rclone_drive_chunk_size.strip() or "32M",
+            "rclone_onedrive_chunk_size": rclone_onedrive_chunk_size.strip() or "10M",
+            "rclone_tpslimit": rclone_tpslimit.strip() or "2",
+            "rclone_tpslimit_burst": rclone_tpslimit_burst.strip() or "1",
+        },
+    )
+    return RedirectResponse(url="/settings", status_code=303)
+
+
+@app.post("/settings/telegram-test")
+def settings_telegram_test(
+    request: Request,
+    telegram_token: str = Form(default=""),
+    telegram_chat_id: str = Form(default=""),
+) -> RedirectResponse:
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    ok, detail = send_telegram(
+        "Mensaje de prueba desde Sync-Manager",
+        {
+            "telegram_enabled": True,
+            "telegram_token": telegram_token.strip(),
+            "telegram_chat_id": telegram_chat_id.strip(),
+        },
+        require_enabled=False,
+    )
+    request.session["settings_flash"] = (
+        "Mensaje de prueba enviado correctamente." if ok else f"No se pudo enviar el test: {detail}"
+    )
+    request.session["settings_flash_ok"] = ok
+    return RedirectResponse(url="/settings", status_code=303)

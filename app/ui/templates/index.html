@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Dashboard</p>
+    <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">Sincronizaciones</h1>
+    <p class="mt-1 text-sm text-white/50">Gestiona pares A/B, lanza ejecuciones y sigue el progreso en vivo.</p>
+  </div>
+  <a href="/syncs/new" class="btn-primary px-4 py-2 text-xs">Nueva sync</a>
+</div>
+
+{% if flash %}
+<div class="mb-4 rounded-xl border px-4 py-3 text-sm {% if flash_ok %}border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]{% else %}border-rose-400/30 bg-rose-500/10 text-rose-200{% endif %}">
+  {{ flash }}
+</div>
+{% endif %}
+
+<div class="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="panel p-4">
+    <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">Syncs</p>
+    <p class="mt-2 text-2xl font-bold">{{ status.syncs_total }}</p>
+  </div>
+  <div class="panel p-4">
+    <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">Activas</p>
+    <p class="mt-2 text-2xl font-bold">{{ status.syncs_enabled }}</p>
+  </div>
+  <div class="panel p-4">
+    <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">En cola</p>
+    <p class="mt-2 text-2xl font-bold" id="stat-queued">{{ status.runs_queued }}</p>
+  </div>
+  <div class="panel p-4">
+    <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">En curso</p>
+    <p class="mt-2 text-2xl font-bold" id="stat-running">{{ status.runs_running }}</p>
+  </div>
+</div>
+
+<section class="panel mb-6 hidden p-5" id="live-panel">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">En vivo</p>
+      <h2 class="mt-1 text-xl font-bold" id="live-title">—</h2>
+      <p class="mt-1 text-sm text-white/55" id="live-message">—</p>
+      <p class="mt-2 text-xs text-white/40">Archivo actual: <span id="live-file" class="text-white/80">—</span></p>
+    </div>
+    <form id="live-cancel-form" method="post" action="#">
+      <button type="submit" class="btn-ghost px-3 py-2 text-[10px] text-rose-200 border-rose-400/40">Cancelar</button>
+    </form>
+  </div>
+  <div class="mt-4 flex flex-wrap gap-3 text-xs uppercase tracking-wider text-white/55">
+    <span>copied <b id="c-copied" class="text-white">0</b></span>
+    <span>deleted <b id="c-deleted" class="text-white">0</b></span>
+    <span>skipped <b id="c-skipped" class="text-white">0</b></span>
+    <span>error <b id="c-error" class="text-white">0</b></span>
+  </div>
+  <ul class="mt-4 max-h-56 space-y-2 overflow-auto text-sm" id="live-events"></ul>
+</section>
+
+<div class="space-y-4">
+  {% if not syncs %}
+  <div class="panel p-8 text-center text-sm text-white/50">
+    No hay sincronizaciones. Crea la primera para empezar.
+  </div>
+  {% endif %}
+
+  {% for sync in syncs %}
+  {% set last = latest_by_sync.get(sync.id) %}
+  <article class="panel p-5">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-lg font-bold text-white">{{ sync.name }}</h2>
+          {% if sync.enabled %}
+          <span class="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">enabled</span>
+          {% else %}
+          <span class="rounded border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">disabled</span>
+          {% endif %}
+          <span class="rounded border border-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/55">
+            {% if sync.mode == 'merge' %}fusión{% else %}sync{% endif %}
+            {% if sync.mode == 'sync' and sync.invert %} · invertido{% endif %}
+            {% if sync.mode == 'merge' and sync.clean_b %} · limpiar B{% endif %}
+          </span>
+        </div>
+        <p class="mt-2 break-all text-xs text-white/45"><span class="text-white/70">A</span> {{ sync.path_a }}</p>
+        <p class="mt-1 break-all text-xs text-white/45"><span class="text-white/70">B</span> {{ sync.path_b }}</p>
+        {% if last %}
+        <p class="mt-3 text-xs text-white/50">
+          Última: <a class="text-[var(--accent)] hover:underline" href="/runs/{{ last.id }}">#{{ last.id }}</a>
+          · {{ last.status }} · {{ last.message[:120] }}{% if last.message|length > 120 %}…{% endif %}
+        </p>
+        {% else %}
+        <p class="mt-3 text-xs text-white/40">Sin ejecuciones todavía.</p>
+        {% endif %}
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <form action="/syncs/{{ sync.id }}/run" method="post">
+          <button class="btn-primary px-3 py-2 text-[10px]" type="submit" {% if not sync.enabled %}disabled{% endif %}>Ejecutar</button>
+        </form>
+        <a href="/syncs/{{ sync.id }}/edit" class="btn-ghost px-3 py-2 text-[10px]">Editar</a>
+        <form action="/syncs/{{ sync.id }}/test" method="post">
+          <input type="hidden" name="target" value="a" />
+          <button class="btn-ghost px-3 py-2 text-[10px]" type="submit">Probar A</button>
+        </form>
+        <form action="/syncs/{{ sync.id }}/test" method="post">
+          <input type="hidden" name="target" value="b" />
+          <button class="btn-ghost px-3 py-2 text-[10px]" type="submit">Probar B</button>
+        </form>
+        <form action="/syncs/{{ sync.id }}/delete" method="post" onsubmit="return confirm('¿Eliminar esta sincronización?');">
+          <button class="btn-ghost px-3 py-2 text-[10px] text-rose-200 border-rose-400/30" type="submit">Borrar</button>
+        </form>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+
+<script>
+  async function tick() {
+    try {
+      const res = await fetch("/api/runs/live", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const panel = document.getElementById("live-panel");
+      if (!data.active) {
+        panel.classList.add("hidden");
+        return;
+      }
+      panel.classList.remove("hidden");
+      document.getElementById("live-title").textContent = `${data.run.sync_name || "Sync"} #${data.run.id}`;
+      document.getElementById("live-message").textContent = data.run.message || "";
+      document.getElementById("live-file").textContent = data.run.current_file || "—";
+      document.getElementById("c-copied").textContent = data.counts.copied || 0;
+      document.getElementById("c-deleted").textContent = data.counts.deleted || 0;
+      document.getElementById("c-skipped").textContent = data.counts.skipped || 0;
+      document.getElementById("c-error").textContent = data.counts.error || 0;
+      document.getElementById("live-cancel-form").action = `/runs/${data.run.id}/cancel`;
+      const list = document.getElementById("live-events");
+      list.innerHTML = (data.events || []).map((e) => {
+        return `<li class="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2"><span class="text-[10px] uppercase tracking-wider text-white/45">${e.status}</span> <span class="break-all">${e.path}</span></li>`;
+      }).join("");
+    } catch (_) {}
+  }
+  tick();
+  setInterval(tick, 2500);
+</script>
+{% endblock %}

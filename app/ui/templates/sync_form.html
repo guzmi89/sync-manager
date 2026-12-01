@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block content %}
+{% set is_edit = form_mode == 'edit' %}
+<div class="mb-8">
+  <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Sync</p>
+  <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">{% if is_edit %}Editar sincronización{% else %}Nueva sincronización{% endif %}</h1>
+  <p class="mt-1 text-sm text-white/50">Define carpetas A/B, modo de operación y ritmos de copia.</p>
+</div>
+
+<form method="post" action="{% if is_edit %}/syncs/{{ sync.id }}/edit{% else %}/syncs/new{% endif %}" class="space-y-6">
+  <section class="panel p-5 space-y-4">
+    <h2 class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">General</h2>
+    <div>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Nombre</label>
+      <input class="input-field w-full px-3 py-2 text-sm" name="name" required value="{{ sync.name if sync else '' }}" />
+    </div>
+    <div>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta A (rclone)</label>
+      <input class="input-field w-full px-3 py-2 text-sm" name="path_a" required placeholder="remote:ruta/carpeta" value="{{ sync.path_a if sync else '' }}" />
+    </div>
+    <div>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta B (rclone)</label>
+      <input class="input-field w-full px-3 py-2 text-sm" name="path_b" required placeholder="remote:ruta/carpeta" value="{{ sync.path_b if sync else '' }}" />
+    </div>
+    <label class="inline-flex items-center gap-2 text-xs text-white/70">
+      <input type="checkbox" name="enabled" {% if not sync or sync.enabled %}checked{% endif %} />
+      Habilitada
+    </label>
+  </section>
+
+  <section class="panel p-5 space-y-4">
+    <h2 class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">Modo</h2>
+    <div class="grid gap-3 md:grid-cols-2">
+      <label class="rounded-xl border border-white/15 bg-white/[0.03] p-4 text-sm">
+        <input type="radio" name="mode" value="sync" class="mr-2" {% if not sync or sync.mode == 'sync' %}checked{% endif %} />
+        <span class="font-semibold">Sync</span>
+        <p class="mt-2 text-xs text-white/45">Deja el destino igual que el origen (nombre + tamaño). Puede borrar extras en destino.</p>
+      </label>
+      <label class="rounded-xl border border-white/15 bg-white/[0.03] p-4 text-sm">
+        <input type="radio" name="mode" value="merge" class="mr-2" {% if sync and sync.mode == 'merge' %}checked{% endif %} />
+        <span class="font-semibold">Fusión</span>
+        <p class="mt-2 text-xs text-white/45">Copia a A lo que existe en B y no en A.</p>
+      </label>
+    </div>
+    <label class="inline-flex items-center gap-2 text-xs text-white/70" id="opt-invert">
+      <input type="checkbox" name="invert" {% if sync and sync.invert %}checked{% endif %} />
+      Invertir dirección (A se iguala a B)
+    </label>
+    <label class="inline-flex items-center gap-2 text-xs text-white/70" id="opt-clean">
+      <input type="checkbox" name="clean_b" {% if sync and sync.clean_b %}checked{% endif %} />
+      Limpiar B tras fusión (borra en B lo que exista en A con mismo tamaño)
+    </label>
+  </section>
+
+  <section class="panel p-5">
+    <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">Ritmo y programación</h2>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Sleep entre ficheros (s)</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="0" name="sleep_between_files" value="{{ sync.sleep_between_files if sync else 8 }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Reintentos por fichero</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="max_retries" value="{{ sync.max_retries if sync else 3 }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Intervalo schedule (s)</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="5" name="schedule_seconds" value="{{ sync.schedule_seconds if sync else 3600 }}" required />
+      </div>
+      <div class="flex items-end">
+        <label class="inline-flex items-center gap-2 text-xs text-white/70">
+          <input type="checkbox" name="schedule_enabled" {% if sync and sync.schedule_enabled %}checked{% endif %} />
+          Programación automática
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <div class="flex flex-wrap gap-2">
+    <button type="submit" class="btn-primary px-4 py-2 text-xs">{% if is_edit %}Guardar{% else %}Crear{% endif %}</button>
+    <a href="/" class="btn-ghost px-4 py-2 text-xs">Cancelar</a>
+  </div>
+</form>
+
+<script>
+  function syncModeUi() {
+    const mode = document.querySelector('input[name="mode"]:checked')?.value || "sync";
+    document.getElementById("opt-invert").style.opacity = mode === "sync" ? "1" : "0.35";
+    document.getElementById("opt-clean").style.opacity = mode === "merge" ? "1" : "0.35";
+  }
+  document.querySelectorAll('input[name="mode"]').forEach((el) => el.addEventListener("change", syncModeUi));
+  syncModeUi();
+</script>
+{% endblock %}

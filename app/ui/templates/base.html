@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es" class="{% if theme_is_green %}theme-green{% else %}theme-neutral{% endif %}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ page_title if page_title else "Sync-Manager" }}</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              ink: "#050505",
+              accent: "var(--accent)",
+            },
+            fontFamily: {
+              sans: ['"Space Grotesk"', "system-ui", "sans-serif"],
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      :root,
+      .theme-green {
+        --accent: #00ff94;
+        --accent-soft: rgba(0, 255, 148, 0.12);
+        --accent-border: rgba(0, 255, 148, 0.35);
+      }
+      .theme-neutral {
+        --accent: #e5e5e5;
+        --accent-soft: rgba(229, 229, 229, 0.1);
+        --accent-border: rgba(229, 229, 229, 0.28);
+      }
+      body {
+        font-family: "Space Grotesk", system-ui, sans-serif;
+        background: #050505;
+      }
+      .panel {
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.04);
+        border-radius: 1rem;
+        backdrop-filter: blur(12px);
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #000;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        border-radius: 0.5rem;
+        transition: filter 0.15s ease, background 0.15s ease;
+      }
+      .btn-primary:hover {
+        filter: brightness(1.08);
+        background: #fff;
+      }
+      .btn-ghost {
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: transparent;
+        color: #fff;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        border-radius: 0.5rem;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      .btn-ghost:hover {
+        background: rgba(255, 255, 255, 0.06);
+        border-color: var(--accent-border);
+      }
+      .input-field {
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: #fff;
+        border-radius: 0.5rem;
+      }
+      .input-field:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      .nav-link {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.55rem 0.85rem;
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.62);
+        border-radius: 0.45rem;
+        transition: color 0.15s ease, background 0.15s ease;
+      }
+      .nav-link:hover {
+        color: #fff;
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .nav-link.active {
+        color: #fff;
+        background: var(--accent-soft);
+      }
+      .nav-link.active::after {
+        content: "";
+        position: absolute;
+        left: 0.85rem;
+        right: 0.85rem;
+        bottom: 0.2rem;
+        height: 2px;
+        background: var(--accent);
+        border-radius: 999px;
+      }
+      .brand-mark {
+        color: var(--accent);
+      }
+      .site-header {
+        position: fixed;
+        inset: 0 0 auto 0;
+        z-index: 50;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(5, 5, 5, 0.86);
+        backdrop-filter: blur(16px);
+      }
+    </style>
+  </head>
+  <body class="bg-ink text-white antialiased">
+    {% set path = request.url.path %}
+    <header class="site-header">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5">
+        <a href="/" class="group flex min-w-0 items-center gap-3">
+          <span class="brand-mark flex h-9 w-9 items-center justify-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)]">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor" aria-hidden="true">
+              <path d="M13 2 4 13.5h6.5L10 22l9-12.5h-6.5L13 2Z" />
+            </svg>
+          </span>
+          <span class="min-w-0">
+            <span class="block text-sm font-bold uppercase tracking-[0.18em] text-white group-hover:text-[var(--accent)] transition-colors">
+              Sync-Manager
+            </span>
+            <span class="block text-[10px] font-medium uppercase tracking-[0.22em] text-white/45">
+              Cloud Sync Panel
+            </span>
+          </span>
+        </a>
+
+        <nav class="hidden items-center gap-0.5 xl:flex">
+          <a class="nav-link {% if path == '/' or path.startswith('/syncs') %}active{% endif %}" href="/">Dashboard</a>
+          <a class="nav-link {% if path.startswith('/runs') %}active{% endif %}" href="/runs">Ejecuciones</a>
+          <a class="nav-link {% if path.startswith('/files-history') %}active{% endif %}" href="/files-history">Historial</a>
+          <a class="nav-link {% if path.startswith('/settings') %}active{% endif %}" href="/settings">Configuración</a>
+        </nav>
+
+        <div class="flex items-center gap-2">
+          <span class="hidden rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/55 sm:inline-flex">
+            {{ admin_username if admin_username else "admin" }}
+          </span>
+          <form action="/logout" method="post">
+            <button type="submit" class="btn-ghost px-3 py-2 text-[10px]">Logout</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="border-t border-white/8 px-3 pb-2.5 pt-1.5 xl:hidden">
+        <nav class="flex flex-wrap gap-1">
+          <a class="nav-link {% if path == '/' or path.startswith('/syncs') %}active{% endif %}" href="/">Dashboard</a>
+          <a class="nav-link {% if path.startswith('/runs') %}active{% endif %}" href="/runs">Ejecuciones</a>
+          <a class="nav-link {% if path.startswith('/files-history') %}active{% endif %}" href="/files-history">Historial</a>
+          <a class="nav-link {% if path.startswith('/settings') %}active{% endif %}" href="/settings">Configuración</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="mx-auto w-full max-w-7xl px-5 pb-10 pt-36 xl:pt-28">
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>

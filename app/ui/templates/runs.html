@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Historial</p>
+    <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">Ejecuciones</h1>
+    <p class="mt-1 text-sm text-white/50">Runs del día seleccionado (retención 7 días).</p>
+  </div>
+  <form method="get" class="flex items-center gap-2">
+    <select name="day" class="input-field px-3 py-2 text-sm" onchange="this.form.submit()">
+      {% for d in day_options %}
+      <option value="{{ d }}" {% if d == selected_day %}selected{% endif %}>{{ d }}</option>
+      {% endfor %}
+    </select>
+  </form>
+</div>
+
+<div class="panel overflow-hidden">
+  <table class="w-full text-left text-sm">
+    <thead class="border-b border-white/10 text-[10px] uppercase tracking-[0.14em] text-white/45">
+      <tr>
+        <th class="px-4 py-3">ID</th>
+        <th class="px-4 py-3">Sync</th>
+        <th class="px-4 py-3">Estado</th>
+        <th class="px-4 py-3">Trigger</th>
+        <th class="px-4 py-3">Resumen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr class="border-b border-white/5 hover:bg-white/[0.03]">
+        <td class="px-4 py-3"><a class="text-[var(--accent)] hover:underline" href="/runs/{{ run.id }}">#{{ run.id }}</a></td>
+        <td class="px-4 py-3">{{ run.sync_name or '—' }}</td>
+        <td class="px-4 py-3 uppercase tracking-wider text-xs">{{ run.status }}</td>
+        <td class="px-4 py-3 text-white/55">{{ run.trigger }}</td>
+        <td class="px-4 py-3 text-white/55">{{ run.message[:100] }}{% if run.message|length > 100 %}…{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="px-4 py-8 text-center text-white/40">Sin ejecuciones este día.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

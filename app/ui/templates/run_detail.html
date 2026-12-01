@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8">
+  <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Run #{{ run.id }}</p>
+  <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">{{ run.sync_name or 'Sync' }}</h1>
+  <p class="mt-1 text-sm text-white/50">{{ run.status }} · {{ run.trigger }} · {{ run.message }}</p>
+</div>
+
+<div class="mb-4 flex gap-2">
+  <a href="/runs" class="btn-ghost px-3 py-2 text-[10px]">Volver</a>
+  {% if run.status in ['queued', 'running'] %}
+  <form action="/runs/{{ run.id }}/cancel" method="post">
+    <button class="btn-ghost px-3 py-2 text-[10px] text-rose-200 border-rose-400/30" type="submit">Cancelar</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="panel overflow-hidden">
+  <table class="w-full text-left text-sm">
+    <thead class="border-b border-white/10 text-[10px] uppercase tracking-[0.14em] text-white/45">
+      <tr>
+        <th class="px-4 py-3">Hora</th>
+        <th class="px-4 py-3">Estado</th>
+        <th class="px-4 py-3">Tamaño</th>
+        <th class="px-4 py-3">Path</th>
+        <th class="px-4 py-3">Detalle</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in events %}
+      <tr class="border-b border-white/5 align-top">
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/45">{{ e.created_at }}</td>
+        <td class="px-4 py-3 text-xs uppercase tracking-wider">{{ e.status }}</td>
+        <td class="px-4 py-3 text-xs text-white/45">{{ e.size }}</td>
+        <td class="px-4 py-3 break-all">{{ e.path }}</td>
+        <td class="px-4 py-3 break-all text-xs text-white/45">{{ e.detail[:240] }}{% if e.detail|length > 240 %}…{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="px-4 py-8 text-center text-white/40">Sin eventos registrados.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
