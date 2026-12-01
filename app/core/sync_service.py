@@ -1,7 +1,13 @@
+from __future__ import annotations
+
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from threading import Lock as ThreadLock
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -248,7 +254,7 @@ def _copy_one(
     telegram_cfg: dict,
     counters: dict,
     rotator: DestRotator | None = None,
-    db_lock: threading.Lock | None = None,
+    db_lock: ThreadLock | None = None,
 ) -> bool:
     """Copia un archivo. Devuelve False si hay que abortar (cancel o sin cuentas)."""
     lock = db_lock or threading.Lock()
