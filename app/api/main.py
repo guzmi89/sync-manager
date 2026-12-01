@@ -4,6 +4,7 @@ from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -28,6 +29,10 @@ from app.core.sync_service import (
 )
 from app.db.models import FileEvent, SyncConfig, SyncRun
 from app.db.schemas import RunCreate, RunOut, SyncConfigCreate, SyncConfigOut, SyncConfigUpdate
+
+
+class RclonePathTest(BaseModel):
+    path: str
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
 FAVICON_PATH = STATIC_DIR / "favicon.svg"
@@ -523,6 +528,17 @@ def sync_run_now(sync_id: int, request: Request, db: Session = Depends(get_db)) 
         request.session["flash"] = "No se pudo encolar: sync no encontrada."
         request.session["flash_ok"] = False
     return RedirectResponse(url="/", status_code=303)
+
+
+@app.post("/api/rclone/test")
+def api_rclone_test(payload: RclonePathTest, request: Request) -> dict:
+    """Comprueba que un remote/ruta rclone es accesible (valores del formulario, sin guardar)."""
+    _require_auth(request)
+    path = (payload.path or "").strip()
+    if not path:
+        return {"ok": False, "detail": "Ruta vacía"}
+    ok, detail = test_remote(path)
+    return {"ok": ok, "detail": detail, "path": path}
 
 
 @app.post("/syncs/{sync_id}/test")

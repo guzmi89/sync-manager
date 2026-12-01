@@ -2,12 +2,12 @@ x-app-environment: &app-environment
   APP_NAME: Sync-Manager
   APP_ENV: prod
   TIMEZONE: Europe/Madrid
-  DATABASE_URL: postgresql+psycopg2://syncmanager:syncmanager@db:5432/syncmanager
+  DATABASE_URL: postgresql+psycopg2://syncmanager:CHANGE_DB_PASSWORD@db:5432/syncmanager
   API_BASE_URL: http://api:8000
   ADMIN_USERNAME: admin
-  ADMIN_PASSWORD: change-me-admin-password
-  SESSION_SECRET_KEY: change-me-super-secret
-  SCHEDULER_TOKEN: change-me
+  ADMIN_PASSWORD: CHANGE_ADMIN_PASSWORD
+  SESSION_SECRET_KEY: CHANGE_SESSION_SECRET
+  SCHEDULER_TOKEN: CHANGE_SCHEDULER_TOKEN
 
 services:
   db:
@@ -15,9 +15,8 @@ services:
     environment:
       POSTGRES_DB: syncmanager
       POSTGRES_USER: syncmanager
-      POSTGRES_PASSWORD: syncmanager
+      POSTGRES_PASSWORD: CHANGE_DB_PASSWORD
     ports:
-      # Host 5433 para no chocar con otro Postgres (p. ej. Copy Novedades en 5432)
       - "5433:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
@@ -26,15 +25,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
 
   api:
     image: guzmi/sync-manager:latest
-    build: .
     command: uvicorn app.api.main:app --host 0.0.0.0 --port 8000
     environment:
       <<: *app-environment
     ports:
-      # Host 8100 para coexistir con Copy Novedades en 8000
       - "8100:8000"
     depends_on:
       db:
@@ -46,11 +44,12 @@ services:
       retries: 12
       start_period: 20s
     volumes:
+      # Ajusta la ruta host a tu rclone.conf
       - /root/.config/rclone:/root/.config/rclone
+    restart: unless-stopped
 
   worker:
     image: guzmi/sync-manager:latest
-    build: .
     command: python -m app.worker.main
     environment:
       <<: *app-environment
@@ -61,16 +60,17 @@ services:
         condition: service_healthy
     volumes:
       - /root/.config/rclone:/root/.config/rclone
+    restart: unless-stopped
 
   scheduler:
     image: guzmi/sync-manager:latest
-    build: .
     command: python -m app.scheduler.main
     environment:
       <<: *app-environment
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pg_data:
