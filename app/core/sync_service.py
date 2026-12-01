@@ -21,6 +21,7 @@ from app.core.rclone_client import (
     is_rate_limited,
     join_remote,
     lsjson,
+    remote_file_size,
 )
 from app.core.rotation import DestRotator, resolve_roots
 from app.core.runtime_settings import get_sleep_after_429, get_telegram_config, tunables_from_sync
@@ -653,21 +654,45 @@ def _run_merge(
     if not clean_b:
         return True
 
-    _set_run_progress(db, run, message="Limpiando B (coincidencias con A)...", current_file="")
-    list_root = path_a
-    if rotator and rotator.enabled:
-        list_root = rotator.canonical_root()
+    _set_run_progress(db, run, message="Verificando A antes de limpiar B...", current_file="")
+    # Nunca confiar en el log de copia: hace falta un listado fresco de A.
     try:
-        fresh_a = _index_by_path_size(lsjson(list_root))
-    except RcloneError:
-        fresh_a = index_a
+        fresh_a: dict[str, int] = {}
+        if rotator and rotator.enabled:
+            for acc in rotator.accounts:
+                root = rotator.root_for_account(acc)
+                for path, size in _index_by_path_size(lsjson(root)).items():
+                    fresh_a[path] = size
+        else:
+            fresh_a = _index_by_path_size(lsjson(path_a))
+    except RcloneError as exc:
+        detail = f"Limpieza B abortada: no se pudo listar A para verificar ({exc})"
+        _set_run_progress(db, run, message=detail, current_file="")
+        _record_event(db, run.id, "", "error", detail)
+        counters["errors"] += 1
+        return False
 
+    _set_run_progress(db, run, message="Limpiando B (solo tras verificar path+tamaño en A)...", current_file="")
     for rel, size_b in sorted(index_b.items()):
         if _is_cancel_requested(db, run):
             return False
-        size_a = fresh_a.get(rel)
-        if size_a is None or size_a != size_b:
+        size_listed = fresh_a.get(rel)
+        if size_listed is None or size_listed != size_b:
             continue
+
+        # Comprobación en vivo justo antes de borrar: mismo path relativo y mismo tamaño.
+        live_size = _live_size_on_a(rel, path_a=path_a, rotator=rotator)
+        if live_size is None or live_size != size_b:
+            _record_event(
+                db,
+                run.id,
+                rel,
+                "skipped",
+                "No se borra en B: verificación en vivo en A falló o el tamaño no coincide",
+                size=size_b,
+            )
+            continue
+
         remote = join_remote(path_b, rel)
         if not _delete_one(
             db,
@@ -684,6 +709,22 @@ def _run_merge(
         ):
             return False
     return True
+
+
+def _live_size_on_a(
+    rel: str,
+    *,
+    path_a: str,
+    rotator: DestRotator | None,
+) -> int | None:
+    """Tamaño actual en A (o en cualquier cuenta del pool de rotación)."""
+    if rotator and rotator.enabled:
+        for acc in rotator.accounts:
+            size = remote_file_size(join_remote(rotator.root_for_account(acc), rel))
+            if size is not None:
+                return size
+        return None
+    return remote_file_size(join_remote(path_a, rel))
 
 
 def run_sync(db: Session, run: SyncRun) -> SyncRun:

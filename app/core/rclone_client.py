@@ -63,6 +63,30 @@ def lsjson(remote: str) -> list[dict]:
     return data
 
 
+def remote_file_size(remote_path: str) -> int | None:
+    """Tamaño en bytes de un fichero remoto, o None si no existe / no se puede leer."""
+    target = (remote_path or "").strip()
+    if not target:
+        return None
+    result = _run_rclone(["lsjson", target, "--files-only", "--max-depth", "1"])
+    if result.returncode != 0:
+        return None
+    try:
+        data = json.loads(result.stdout or "[]")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, list) or not data:
+        return None
+    # Si apunta a un fichero, rclone suele devolver 1 entrada (a veces con Path relativo).
+    entry = data[0]
+    if not isinstance(entry, dict):
+        return None
+    try:
+        return int(entry.get("Size") or 0)
+    except (TypeError, ValueError):
+        return None
+
+
 def test_remote(remote: str) -> tuple[bool, str]:
     target = (remote or "").strip()
     if not target:

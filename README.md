@@ -13,7 +13,7 @@ Panel para gestionar **varias sincronizaciones entre carpetas rclone (A / B)** c
 |---|---|
 | **Sync** | Deja el destino igual que el origen (nombre + tamaño). Opción **invertir** (A←B). |
 | **Fusión** | Copia a A lo que está en B y no en A. |
-| **Fusión + limpiar B** | Tras fusionar, borra en B todo lo que exista en A con el mismo tamaño. |
+| **Fusión + limpiar B** | Tras fusionar, solo borra en B si un listado fresco de A y un chequeo en vivo confirman el mismo path y tamaño. Sin verificación, no borra. |
 
 La copia usa `rclone copyto` de **1 en 1** (`--transfers=1 --checkers=1`, `--size-only`) con sleep configurable y backoff ante 429.
 
