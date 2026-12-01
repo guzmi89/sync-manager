@@ -4,7 +4,6 @@ from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -30,15 +29,17 @@ from app.core.sync_service import (
 from app.db.models import FileEvent, SyncConfig, SyncRun
 from app.db.schemas import RunCreate, RunOut, SyncConfigCreate, SyncConfigOut, SyncConfigUpdate
 
-
-class RclonePathTest(BaseModel):
-    path: str
-
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
 FAVICON_PATH = STATIC_DIR / "favicon.svg"
 
 app = FastAPI(title=settings.app_name)
-app.add_middleware(SessionMiddleware, secret_key=settings.session_secret_key)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.session_secret_key,
+    session_cookie="sync_manager_session",
+    same_site="lax",
+    https_only=False,
+)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 templates = Jinja2Templates(directory="app/ui/templates")
 
@@ -376,6 +377,38 @@ def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     )
 
 
+def _sync_form_context(request: Request, db: Session, *, sync: SyncConfig | None, form_mode: str) -> dict:
+    draft = request.session.pop("sync_form_draft", None)
+    verify_flash = request.session.pop("verify_flash", None)
+    verify_flash_ok = request.session.pop("verify_flash_ok", None)
+    verify_target = request.session.pop("verify_target", None)
+    form_sync = sync
+    if draft:
+        # Objeto simple para rellenar el template tras Verificar
+        form_sync = type("SyncDraft", (), {**{
+            "id": getattr(sync, "id", None),
+            "name": "",
+            "path_a": "",
+            "path_b": "",
+            "mode": "sync",
+            "invert": False,
+            "clean_b": False,
+            "enabled": True,
+            "schedule_enabled": False,
+            "schedule_seconds": 3600,
+            "sleep_between_files": 8,
+            "max_retries": 3,
+        }, **draft})()
+    return {
+        "sync": form_sync,
+        "form_mode": form_mode,
+        "verify_flash": verify_flash,
+        "verify_flash_ok": verify_flash_ok,
+        "verify_target": verify_target,
+        **_base_ui_context(request, db),
+    }
+
+
 @app.get("/syncs/new", response_class=HTMLResponse)
 def sync_new_page(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
     if not _require_auth_ui(request):
@@ -383,7 +416,7 @@ def sync_new_page(request: Request, db: Session = Depends(get_db)) -> HTMLRespon
     return templates.TemplateResponse(
         request,
         "sync_form.html",
-        {"sync": None, "form_mode": "create", **_base_ui_context(request, db)},
+        _sync_form_context(request, db, sync=None, form_mode="create"),
     )
 
 
@@ -445,7 +478,7 @@ def sync_edit_page(sync_id: int, request: Request, db: Session = Depends(get_db)
     return templates.TemplateResponse(
         request,
         "sync_form.html",
-        {"sync": sync, "form_mode": "edit", **_base_ui_context(request, db)},
+        _sync_form_context(request, db, sync=sync, form_mode="edit"),
     )
 
 
@@ -530,15 +563,59 @@ def sync_run_now(sync_id: int, request: Request, db: Session = Depends(get_db)) 
     return RedirectResponse(url="/", status_code=303)
 
 
-@app.post("/api/rclone/test")
-def api_rclone_test(payload: RclonePathTest, request: Request) -> dict:
-    """Comprueba que un remote/ruta rclone es accesible (valores del formulario, sin guardar)."""
-    _require_auth(request)
-    path = (payload.path or "").strip()
-    if not path:
-        return {"ok": False, "detail": "Ruta vacía"}
-    ok, detail = test_remote(path)
-    return {"ok": ok, "detail": detail, "path": path}
+@app.post("/syncs/verify-path")
+def sync_verify_path(
+    request: Request,
+    verify_target: str = Form(...),
+    name: str = Form(""),
+    path_a: str = Form(""),
+    path_b: str = Form(""),
+    mode: str = Form("sync"),
+    invert: str | None = Form(default=None),
+    clean_b: str | None = Form(default=None),
+    enabled: str | None = Form(default=None),
+    schedule_enabled: str | None = Form(default=None),
+    schedule_seconds: int = Form(3600),
+    sleep_between_files: int = Form(8),
+    max_retries: int = Form(3),
+    sync_id: str = Form(""),
+) -> RedirectResponse:
+    """Verifica A/B con la cookie de sesión del formulario (sin depender de /api JSON)."""
+    if not _require_auth_ui(request):
+        return RedirectResponse(url="/login", status_code=303)
+
+    which = (verify_target or "").strip().lower()
+    remote = path_a.strip() if which == "a" else path_b.strip() if which == "b" else ""
+    label = "A" if which == "a" else "B" if which == "b" else "?"
+
+    if not remote:
+        ok, detail = False, "Ruta vacía"
+    else:
+        ok, detail = test_remote(remote)
+
+    request.session["verify_flash"] = (
+        f"Carpeta {label} OK ({remote}): {detail}" if ok else f"Carpeta {label} falló ({remote or '—'}): {detail}"
+    )
+    request.session["verify_flash_ok"] = ok
+    request.session["verify_target"] = which
+    request.session["sync_form_draft"] = {
+        "name": name.strip(),
+        "path_a": path_a.strip(),
+        "path_b": path_b.strip(),
+        "mode": (mode or "sync").strip().lower() if (mode or "").strip().lower() in {"sync", "merge"} else "sync",
+        "invert": invert == "on",
+        "clean_b": clean_b == "on",
+        "enabled": enabled == "on",
+        "schedule_enabled": schedule_enabled == "on",
+        "schedule_seconds": max(5, int(schedule_seconds or 3600)),
+        "sleep_between_files": max(0, int(sleep_between_files or 0)),
+        "max_retries": max(1, int(max_retries or 3)),
+    }
+
+    sid = (sync_id or "").strip()
+    if sid.isdigit():
+        return RedirectResponse(url=f"/syncs/{sid}/edit", status_code=303)
+    return RedirectResponse(url="/syncs/new", status_code=303)
 
 
 @app.post("/syncs/{sync_id}/test")

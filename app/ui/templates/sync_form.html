@@ -7,7 +7,17 @@
   <p class="mt-1 text-sm text-white/50">Define carpetas A/B, modo de operación y ritmos de copia.</p>
 </div>
 
+{% if verify_flash %}
+<div class="mb-4 rounded-xl border px-4 py-3 text-sm {% if verify_flash_ok %}border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]{% else %}border-rose-400/30 bg-rose-500/10 text-rose-200{% endif %}">
+  {{ verify_flash }}
+</div>
+{% endif %}
+
 <form method="post" action="{% if is_edit %}/syncs/{{ sync.id }}/edit{% else %}/syncs/new{% endif %}" class="space-y-6">
+  {% if is_edit and sync and sync.id %}
+  <input type="hidden" name="sync_id" value="{{ sync.id }}" />
+  {% endif %}
+
   <section class="panel p-5 space-y-4">
     <h2 class="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">General</h2>
     <div>
@@ -18,17 +28,37 @@
       <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta A (rclone)</label>
       <div class="flex flex-wrap gap-2">
         <input id="path_a" class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="path_a" required placeholder="remote:ruta/carpeta" value="{{ sync.path_a if sync else '' }}" />
-        <button type="button" class="btn-ghost px-3 py-2 text-[10px]" data-verify="path_a">Verificar</button>
+        <button
+          type="submit"
+          class="btn-ghost px-3 py-2 text-[10px]"
+          formaction="/syncs/verify-path"
+          formmethod="post"
+          formnovalidate
+          name="verify_target"
+          value="a"
+        >Verificar</button>
       </div>
-      <p id="path_a_status" class="mt-2 hidden text-xs"></p>
+      {% if verify_target == 'a' and verify_flash %}
+      <p class="mt-2 text-xs {% if verify_flash_ok %}text-[var(--accent)]{% else %}text-rose-300{% endif %}">{{ verify_flash }}</p>
+      {% endif %}
     </div>
     <div>
       <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Carpeta B (rclone)</label>
       <div class="flex flex-wrap gap-2">
         <input id="path_b" class="input-field min-w-0 flex-1 px-3 py-2 text-sm" name="path_b" required placeholder="remote:ruta/carpeta" value="{{ sync.path_b if sync else '' }}" />
-        <button type="button" class="btn-ghost px-3 py-2 text-[10px]" data-verify="path_b">Verificar</button>
+        <button
+          type="submit"
+          class="btn-ghost px-3 py-2 text-[10px]"
+          formaction="/syncs/verify-path"
+          formmethod="post"
+          formnovalidate
+          name="verify_target"
+          value="b"
+        >Verificar</button>
       </div>
-      <p id="path_b_status" class="mt-2 hidden text-xs"></p>
+      {% if verify_target == 'b' and verify_flash %}
+      <p class="mt-2 text-xs {% if verify_flash_ok %}text-[var(--accent)]{% else %}text-rose-300{% endif %}">{{ verify_flash }}</p>
+      {% endif %}
     </div>
     <label class="inline-flex items-center gap-2 text-xs text-white/70">
       <input type="checkbox" name="enabled" {% if not sync or sync.enabled %}checked{% endif %} />
@@ -98,48 +128,5 @@
   }
   document.querySelectorAll('input[name="mode"]').forEach((el) => el.addEventListener("change", syncModeUi));
   syncModeUi();
-
-  async function verifyPath(fieldId, btn) {
-    const input = document.getElementById(fieldId);
-    const status = document.getElementById(fieldId + "_status");
-    const path = (input?.value || "").trim();
-    status.classList.remove("hidden", "text-[var(--accent)]", "text-rose-300");
-    status.classList.add("text-white/50");
-    status.textContent = "Comprobando con rclone…";
-    btn.disabled = true;
-    try {
-      const res = await fetch("/api/rclone/test", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        status.classList.remove("text-white/50");
-        status.classList.add("text-rose-300");
-        status.textContent = data.detail || "No autenticado o error de servidor.";
-        return;
-      }
-      status.classList.remove("text-white/50");
-      if (data.ok) {
-        status.classList.add("text-[var(--accent)]");
-        status.textContent = "OK: " + (data.detail || "accesible");
-      } else {
-        status.classList.add("text-rose-300");
-        status.textContent = "Error: " + (data.detail || "ruta no accesible");
-      }
-    } catch (err) {
-      status.classList.remove("text-white/50");
-      status.classList.add("text-rose-300");
-      status.textContent = "Error de red al verificar.";
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  document.querySelectorAll("[data-verify]").forEach((btn) => {
-    btn.addEventListener("click", () => verifyPath(btn.getAttribute("data-verify"), btn));
-  });
 </script>
 {% endblock %}
