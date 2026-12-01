@@ -89,7 +89,6 @@
           {% for a in sync.dest_accounts %}{{ a.remote_name }}{% if not loop.last %}, {% endif %}{% endfor %}
           · {% if sync.dest_folder %}carpeta <span class="text-white/70">{{ sync.dest_folder }}</span>{% else %}<span class="text-white/70">raíz</span>{% endif %}
           · tope {{ sync.quota_gb }} GB
-          · ×{{ sync.concurrent_copies or 1 }}
         </p>
         {% endif %}
         {% if last %}

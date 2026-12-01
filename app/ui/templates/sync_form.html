@@ -82,6 +82,18 @@
       <input type="checkbox" name="enabled" {% if not sync or sync.enabled %}checked{% endif %} />
       Sync habilitada
     </label>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Intervalo schedule (s)</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="5" name="schedule_seconds" value="{{ sync.schedule_seconds if sync else 3600 }}" required />
+      </div>
+      <div class="flex items-end">
+        <label class="inline-flex items-center gap-2 text-xs text-white/70">
+          <input type="checkbox" name="schedule_enabled" {% if sync and sync.schedule_enabled %}checked{% endif %} />
+          Programación automática (encola cada intervalo; no ejecuta al crear)
+        </label>
+      </div>
+    </div>
   </section>
 
   <section class="panel p-5 space-y-4">
@@ -171,37 +183,8 @@
   </section>
 
   <section class="panel p-5">
-    <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">Ritmo y programación</h2>
-    <div class="grid gap-4 md:grid-cols-2">
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Archivos a la vez</label>
-        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" max="16" name="concurrent_copies" value="{{ sync.concurrent_copies if sync else 1 }}" required />
-        <p class="mt-1 text-[11px] text-white/35">Cuántos ficheros lanza Sync-Manager en paralelo (no es --transfers de rclone).</p>
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Pausa entre ficheros (s)</label>
-        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="0" name="sleep_between_files" value="{{ sync.sleep_between_files if sync else 8 }}" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Reintentos app por fichero</label>
-        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="max_retries" value="{{ sync.max_retries if sync else 3 }}" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Intervalo schedule (s)</label>
-        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="5" name="schedule_seconds" value="{{ sync.schedule_seconds if sync else 3600 }}" required />
-      </div>
-      <div class="flex items-end md:col-span-2">
-        <label class="inline-flex items-center gap-2 text-xs text-white/70">
-          <input type="checkbox" name="schedule_enabled" {% if sync and sync.schedule_enabled %}checked{% endif %} />
-          Programación automática (el scheduler la encola cada intervalo; no ejecuta al crear)
-        </label>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel p-5">
     <h2 class="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">rclone (esta sync)</h2>
-    <p class="mb-4 text-xs text-white/45">Flags por nube. Ajusta transfers/tpslimit según Drive, OneDrive, etc.</p>
+    <p class="mb-4 text-xs text-white/45">Un solo proceso rclone por fichero. Ajusta transfers/tpslimit según la nube.</p>
     <div class="grid gap-4 md:grid-cols-2">
       <div>
         <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">transfers</label>

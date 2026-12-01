@@ -749,7 +749,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
         sleep_429 = get_sleep_after_429(db)
         max_retries = max(1, int(sync.max_retries or 3))
         sleep_between = max(0, int(sync.sleep_between_files or 0))
-        concurrent = max(1, min(16, int(getattr(sync, "concurrent_copies", 1) or 1)))
+        concurrent = 1  # un solo proceso rclone por sync/tarea
         rotator = DestRotator(db, sync)
 
         if sync.rotation_enabled and not rotator.accounts:
