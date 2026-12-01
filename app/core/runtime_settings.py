@@ -1,8 +1,8 @@
 from sqlalchemy.orm import Session
 
-from app.db.models import SystemSetting
+from app.db.models import SystemSetting, SyncConfig
 
-# Ajustes globales del panel (las syncs concretas viven en sync_configs).
+# Ajustes globales del panel (rclone vive por sync).
 DEFAULTS: dict[str, str] = {
     "worker_poll_seconds": "10",
     "scheduler_poll_seconds": "60",
@@ -11,12 +11,15 @@ DEFAULTS: dict[str, str] = {
     "telegram_token": "",
     "telegram_chat_id": "",
     "sleep_after_429": "900",
+}
+
+RCLONE_SYNC_DEFAULTS = {
+    "rclone_transfers": 1,
+    "rclone_checkers": 1,
+    "rclone_retries": 10,
+    "rclone_low_level_retries": 10,
     "rclone_timeout": "0",
     "rclone_contimeout": "1m",
-    "rclone_retries": "10",
-    "rclone_low_level_retries": "10",
-    "rclone_transfers": "1",
-    "rclone_checkers": "1",
     "rclone_buffer_size": "16M",
     "rclone_drive_chunk_size": "32M",
     "rclone_onedrive_chunk_size": "10M",
@@ -45,22 +48,47 @@ def _to_bool(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def get_rclone_tunables(db: Session) -> dict:
+def tunables_from_sync(sync: SyncConfig) -> dict:
+    """Flags rclone tomados de la sync (con defaults seguros)."""
     return {
-        "rclone_timeout": _read(db, "rclone_timeout"),
-        "rclone_contimeout": _read(db, "rclone_contimeout"),
-        "rclone_retries": _to_int(_read(db, "rclone_retries"), int(DEFAULTS["rclone_retries"])),
-        "rclone_low_level_retries": _to_int(
-            _read(db, "rclone_low_level_retries"),
-            int(DEFAULTS["rclone_low_level_retries"]),
+        "rclone_timeout": (getattr(sync, "rclone_timeout", None) or RCLONE_SYNC_DEFAULTS["rclone_timeout"]),
+        "rclone_contimeout": (
+            getattr(sync, "rclone_contimeout", None) or RCLONE_SYNC_DEFAULTS["rclone_contimeout"]
         ),
-        "rclone_transfers": _to_int(_read(db, "rclone_transfers"), int(DEFAULTS["rclone_transfers"])),
-        "rclone_checkers": _to_int(_read(db, "rclone_checkers"), int(DEFAULTS["rclone_checkers"])),
-        "rclone_buffer_size": _read(db, "rclone_buffer_size"),
-        "rclone_drive_chunk_size": _read(db, "rclone_drive_chunk_size"),
-        "rclone_onedrive_chunk_size": _read(db, "rclone_onedrive_chunk_size"),
-        "rclone_tpslimit": _read(db, "rclone_tpslimit"),
-        "rclone_tpslimit_burst": _read(db, "rclone_tpslimit_burst"),
+        "rclone_retries": max(
+            1, int(getattr(sync, "rclone_retries", None) or RCLONE_SYNC_DEFAULTS["rclone_retries"])
+        ),
+        "rclone_low_level_retries": max(
+            1,
+            int(
+                getattr(sync, "rclone_low_level_retries", None)
+                or RCLONE_SYNC_DEFAULTS["rclone_low_level_retries"]
+            ),
+        ),
+        "rclone_transfers": max(
+            1, int(getattr(sync, "rclone_transfers", None) or RCLONE_SYNC_DEFAULTS["rclone_transfers"])
+        ),
+        "rclone_checkers": max(
+            1, int(getattr(sync, "rclone_checkers", None) or RCLONE_SYNC_DEFAULTS["rclone_checkers"])
+        ),
+        "rclone_buffer_size": (
+            getattr(sync, "rclone_buffer_size", None) or RCLONE_SYNC_DEFAULTS["rclone_buffer_size"]
+        ),
+        "rclone_drive_chunk_size": (
+            getattr(sync, "rclone_drive_chunk_size", None)
+            or RCLONE_SYNC_DEFAULTS["rclone_drive_chunk_size"]
+        ),
+        "rclone_onedrive_chunk_size": (
+            getattr(sync, "rclone_onedrive_chunk_size", None)
+            or RCLONE_SYNC_DEFAULTS["rclone_onedrive_chunk_size"]
+        ),
+        "rclone_tpslimit": (
+            getattr(sync, "rclone_tpslimit", None) or RCLONE_SYNC_DEFAULTS["rclone_tpslimit"]
+        ),
+        "rclone_tpslimit_burst": (
+            getattr(sync, "rclone_tpslimit_burst", None)
+            or RCLONE_SYNC_DEFAULTS["rclone_tpslimit_burst"]
+        ),
     }
 
 
@@ -90,10 +118,8 @@ def get_ui_theme(db: Session) -> str:
 
 
 def get_all_panel_settings(db: Session) -> dict:
-    rclone = get_rclone_tunables(db)
     telegram = get_telegram_config(db)
     return {
-        **rclone,
         **telegram,
         "worker_poll_seconds": get_worker_poll_seconds(db),
         "scheduler_poll_seconds": get_scheduler_poll_seconds(db),

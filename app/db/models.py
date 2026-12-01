@@ -33,6 +33,19 @@ class SyncConfig(Base):
     quota_gb: Mapped[int] = mapped_column(Integer, default=720)
     sleep_between_accounts: Mapped[int] = mapped_column(Integer, default=120)
 
+    # Tunables rclone por sync (según nube)
+    rclone_transfers: Mapped[int] = mapped_column(Integer, default=1)
+    rclone_checkers: Mapped[int] = mapped_column(Integer, default=1)
+    rclone_retries: Mapped[int] = mapped_column(Integer, default=10)
+    rclone_low_level_retries: Mapped[int] = mapped_column(Integer, default=10)
+    rclone_timeout: Mapped[str] = mapped_column(String(40), default="0")
+    rclone_contimeout: Mapped[str] = mapped_column(String(40), default="1m")
+    rclone_buffer_size: Mapped[str] = mapped_column(String(40), default="16M")
+    rclone_drive_chunk_size: Mapped[str] = mapped_column(String(40), default="32M")
+    rclone_onedrive_chunk_size: Mapped[str] = mapped_column(String(40), default="10M")
+    rclone_tpslimit: Mapped[str] = mapped_column(String(40), default="2")
+    rclone_tpslimit_burst: Mapped[str] = mapped_column(String(40), default="1")
+
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

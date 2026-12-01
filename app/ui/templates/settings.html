@@ -3,7 +3,7 @@
 <div class="mb-8">
   <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">System</p>
   <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">Configuración</h1>
-  <p class="mt-1 text-sm text-white/50">Ajustes globales. Las syncs A/B se configuran en el dashboard.</p>
+  <p class="mt-1 text-sm text-white/50">Ajustes globales. Los flags rclone van en cada sync.</p>
 </div>
 
 {% if flash %}
@@ -57,56 +57,6 @@
       </div>
       <div>
         <button type="submit" formaction="/settings/telegram-test" class="btn-ghost px-4 py-2 text-[10px]">Enviar test</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel p-5">
-    <h2 class="mb-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">rclone (cuotas / 1 en 1)</h2>
-    <div class="grid gap-4 md:grid-cols-2">
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">transfers</label>
-        <input type="number" min="1" name="rclone_transfers" value="{{ rclone_transfers }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">checkers</label>
-        <input type="number" min="1" name="rclone_checkers" value="{{ rclone_checkers }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">retries</label>
-        <input type="number" min="1" name="rclone_retries" value="{{ rclone_retries }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">low-level-retries</label>
-        <input type="number" min="1" name="rclone_low_level_retries" value="{{ rclone_low_level_retries }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">timeout</label>
-        <input type="text" name="rclone_timeout" value="{{ rclone_timeout }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">contimeout</label>
-        <input type="text" name="rclone_contimeout" value="{{ rclone_contimeout }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">buffer-size</label>
-        <input type="text" name="rclone_buffer_size" value="{{ rclone_buffer_size }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">tpslimit</label>
-        <input type="text" name="rclone_tpslimit" value="{{ rclone_tpslimit }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">tpslimit-burst</label>
-        <input type="text" name="rclone_tpslimit_burst" value="{{ rclone_tpslimit_burst }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">drive-chunk-size</label>
-        <input type="text" name="rclone_drive_chunk_size" value="{{ rclone_drive_chunk_size }}" class="input-field w-full px-3 py-2 text-sm" required />
-      </div>
-      <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">onedrive-chunk-size</label>
-        <input type="text" name="rclone_onedrive_chunk_size" value="{{ rclone_onedrive_chunk_size }}" class="input-field w-full px-3 py-2 text-sm" required />
       </div>
     </div>
   </section>

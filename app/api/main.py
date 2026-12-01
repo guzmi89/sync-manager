@@ -103,6 +103,17 @@ def _parse_sync_form(
     quota_gb: int = 720,
     sleep_between_accounts: int = 120,
     dest_remotes: str = "",
+    rclone_transfers: int = 1,
+    rclone_checkers: int = 1,
+    rclone_retries: int = 10,
+    rclone_low_level_retries: int = 10,
+    rclone_timeout: str = "0",
+    rclone_contimeout: str = "1m",
+    rclone_buffer_size: str = "16M",
+    rclone_drive_chunk_size: str = "32M",
+    rclone_onedrive_chunk_size: str = "10M",
+    rclone_tpslimit: str = "2",
+    rclone_tpslimit_burst: str = "1",
 ) -> dict:
     cleaned_mode = (mode or "sync").strip().lower()
     if cleaned_mode not in {"sync", "merge"}:
@@ -127,6 +138,17 @@ def _parse_sync_form(
         "quota_gb": max(1, int(quota_gb or 720)),
         "sleep_between_accounts": max(0, int(sleep_between_accounts or 0)),
         "dest_remotes": remotes,
+        "rclone_transfers": max(1, int(rclone_transfers or 1)),
+        "rclone_checkers": max(1, int(rclone_checkers or 1)),
+        "rclone_retries": max(1, int(rclone_retries or 10)),
+        "rclone_low_level_retries": max(1, int(rclone_low_level_retries or 10)),
+        "rclone_timeout": (rclone_timeout or "0").strip() or "0",
+        "rclone_contimeout": (rclone_contimeout or "1m").strip() or "1m",
+        "rclone_buffer_size": (rclone_buffer_size or "16M").strip() or "16M",
+        "rclone_drive_chunk_size": (rclone_drive_chunk_size or "32M").strip() or "32M",
+        "rclone_onedrive_chunk_size": (rclone_onedrive_chunk_size or "10M").strip() or "10M",
+        "rclone_tpslimit": (rclone_tpslimit or "2").strip() or "2",
+        "rclone_tpslimit_burst": (rclone_tpslimit_burst or "1").strip() or "1",
     }
 
 
@@ -463,6 +485,17 @@ def _sync_form_context(request: Request, db: Session, *, sync: SyncConfig | None
             "sleep_between_accounts": 120,
             "dest_remotes_text": "",
             "dest_accounts": [],
+            "rclone_transfers": 1,
+            "rclone_checkers": 1,
+            "rclone_retries": 10,
+            "rclone_low_level_retries": 10,
+            "rclone_timeout": "0",
+            "rclone_contimeout": "1m",
+            "rclone_buffer_size": "16M",
+            "rclone_drive_chunk_size": "32M",
+            "rclone_onedrive_chunk_size": "10M",
+            "rclone_tpslimit": "2",
+            "rclone_tpslimit_burst": "1",
         }, **draft})()
     dest_remotes_text = ""
     if form_sync is not None:
@@ -512,6 +545,17 @@ def sync_create(
     quota_gb: int = Form(720),
     sleep_between_accounts: int = Form(120),
     dest_remotes: str = Form(""),
+    rclone_transfers: int = Form(1),
+    rclone_checkers: int = Form(1),
+    rclone_retries: int = Form(10),
+    rclone_low_level_retries: int = Form(10),
+    rclone_timeout: str = Form("0"),
+    rclone_contimeout: str = Form("1m"),
+    rclone_buffer_size: str = Form("16M"),
+    rclone_drive_chunk_size: str = Form("32M"),
+    rclone_onedrive_chunk_size: str = Form("10M"),
+    rclone_tpslimit: str = Form("2"),
+    rclone_tpslimit_burst: str = Form("1"),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     if not _require_auth_ui(request):
@@ -535,6 +579,17 @@ def sync_create(
         quota_gb=quota_gb,
         sleep_between_accounts=sleep_between_accounts,
         dest_remotes=dest_remotes,
+        rclone_transfers=rclone_transfers,
+        rclone_checkers=rclone_checkers,
+        rclone_retries=rclone_retries,
+        rclone_low_level_retries=rclone_low_level_retries,
+        rclone_timeout=rclone_timeout,
+        rclone_contimeout=rclone_contimeout,
+        rclone_buffer_size=rclone_buffer_size,
+        rclone_drive_chunk_size=rclone_drive_chunk_size,
+        rclone_onedrive_chunk_size=rclone_onedrive_chunk_size,
+        rclone_tpslimit=rclone_tpslimit,
+        rclone_tpslimit_burst=rclone_tpslimit_burst,
     )
     err = _validate_sync_data(data)
     if err:
@@ -590,6 +645,17 @@ def sync_update(
     quota_gb: int = Form(720),
     sleep_between_accounts: int = Form(120),
     dest_remotes: str = Form(""),
+    rclone_transfers: int = Form(1),
+    rclone_checkers: int = Form(1),
+    rclone_retries: int = Form(10),
+    rclone_low_level_retries: int = Form(10),
+    rclone_timeout: str = Form("0"),
+    rclone_contimeout: str = Form("1m"),
+    rclone_buffer_size: str = Form("16M"),
+    rclone_drive_chunk_size: str = Form("32M"),
+    rclone_onedrive_chunk_size: str = Form("10M"),
+    rclone_tpslimit: str = Form("2"),
+    rclone_tpslimit_burst: str = Form("1"),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     if not _require_auth_ui(request):
@@ -616,6 +682,17 @@ def sync_update(
         quota_gb=quota_gb,
         sleep_between_accounts=sleep_between_accounts,
         dest_remotes=dest_remotes,
+        rclone_transfers=rclone_transfers,
+        rclone_checkers=rclone_checkers,
+        rclone_retries=rclone_retries,
+        rclone_low_level_retries=rclone_low_level_retries,
+        rclone_timeout=rclone_timeout,
+        rclone_contimeout=rclone_contimeout,
+        rclone_buffer_size=rclone_buffer_size,
+        rclone_drive_chunk_size=rclone_drive_chunk_size,
+        rclone_onedrive_chunk_size=rclone_onedrive_chunk_size,
+        rclone_tpslimit=rclone_tpslimit,
+        rclone_tpslimit_burst=rclone_tpslimit_burst,
     )
     err = _validate_sync_data(data)
     if err:
@@ -705,6 +782,17 @@ def sync_verify_path(
     quota_gb: int = Form(720),
     sleep_between_accounts: int = Form(120),
     dest_remotes: str = Form(""),
+    rclone_transfers: int = Form(1),
+    rclone_checkers: int = Form(1),
+    rclone_retries: int = Form(10),
+    rclone_low_level_retries: int = Form(10),
+    rclone_timeout: str = Form("0"),
+    rclone_contimeout: str = Form("1m"),
+    rclone_buffer_size: str = Form("16M"),
+    rclone_drive_chunk_size: str = Form("32M"),
+    rclone_onedrive_chunk_size: str = Form("10M"),
+    rclone_tpslimit: str = Form("2"),
+    rclone_tpslimit_burst: str = Form("1"),
     sync_id: str = Form(""),
 ) -> RedirectResponse:
     """Verifica A/B/pool con la cookie de sesión del formulario."""
@@ -756,6 +844,17 @@ def sync_verify_path(
         "quota_gb": max(1, int(quota_gb or 720)),
         "sleep_between_accounts": max(0, int(sleep_between_accounts or 0)),
         "dest_remotes_text": dest_remotes,
+        "rclone_transfers": max(1, int(rclone_transfers or 1)),
+        "rclone_checkers": max(1, int(rclone_checkers or 1)),
+        "rclone_retries": max(1, int(rclone_retries or 10)),
+        "rclone_low_level_retries": max(1, int(rclone_low_level_retries or 10)),
+        "rclone_timeout": (rclone_timeout or "0").strip() or "0",
+        "rclone_contimeout": (rclone_contimeout or "1m").strip() or "1m",
+        "rclone_buffer_size": (rclone_buffer_size or "16M").strip() or "16M",
+        "rclone_drive_chunk_size": (rclone_drive_chunk_size or "32M").strip() or "32M",
+        "rclone_onedrive_chunk_size": (rclone_onedrive_chunk_size or "10M").strip() or "10M",
+        "rclone_tpslimit": (rclone_tpslimit or "2").strip() or "2",
+        "rclone_tpslimit_burst": (rclone_tpslimit_burst or "1").strip() or "1",
     }
 
     sid = (sync_id or "").strip()
@@ -924,17 +1023,6 @@ def settings_update(
     telegram_enabled: str | None = Form(default=None),
     telegram_token: str = Form(default=""),
     telegram_chat_id: str = Form(default=""),
-    rclone_timeout: str = Form(...),
-    rclone_contimeout: str = Form(...),
-    rclone_retries: int = Form(...),
-    rclone_low_level_retries: int = Form(...),
-    rclone_transfers: int = Form(...),
-    rclone_checkers: int = Form(...),
-    rclone_buffer_size: str = Form(...),
-    rclone_drive_chunk_size: str = Form(...),
-    rclone_onedrive_chunk_size: str = Form(...),
-    rclone_tpslimit: str = Form(...),
-    rclone_tpslimit_burst: str = Form(...),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     if not _require_auth_ui(request):
@@ -950,17 +1038,6 @@ def settings_update(
             "telegram_enabled": "true" if telegram_enabled == "on" else "false",
             "telegram_token": telegram_token.strip(),
             "telegram_chat_id": telegram_chat_id.strip(),
-            "rclone_timeout": rclone_timeout.strip() or "0",
-            "rclone_contimeout": rclone_contimeout.strip() or "1m",
-            "rclone_retries": str(max(1, rclone_retries)),
-            "rclone_low_level_retries": str(max(1, rclone_low_level_retries)),
-            "rclone_transfers": str(max(1, rclone_transfers)),
-            "rclone_checkers": str(max(1, rclone_checkers)),
-            "rclone_buffer_size": rclone_buffer_size.strip() or "16M",
-            "rclone_drive_chunk_size": rclone_drive_chunk_size.strip() or "32M",
-            "rclone_onedrive_chunk_size": rclone_onedrive_chunk_size.strip() or "10M",
-            "rclone_tpslimit": rclone_tpslimit.strip() or "2",
-            "rclone_tpslimit_burst": rclone_tpslimit_burst.strip() or "1",
         },
     )
     return RedirectResponse(url="/settings", status_code=303)

@@ -126,14 +126,14 @@
       <div>
         <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Archivos a la vez</label>
         <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" max="16" name="concurrent_copies" value="{{ sync.concurrent_copies if sync else 1 }}" required />
-        <p class="mt-1 text-[11px] text-white/35">1 = uno detrás de otro (más seguro con cuotas). Sube el número para paralelizar.</p>
+        <p class="mt-1 text-[11px] text-white/35">Cuántos ficheros lanza Sync-Manager en paralelo (no es --transfers de rclone).</p>
       </div>
       <div>
         <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Pausa entre ficheros (s)</label>
         <input class="input-field w-full px-3 py-2 text-sm" type="number" min="0" name="sleep_between_files" value="{{ sync.sleep_between_files if sync else 8 }}" required />
       </div>
       <div>
-        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Reintentos por fichero</label>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Reintentos app por fichero</label>
         <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="max_retries" value="{{ sync.max_retries if sync else 3 }}" required />
       </div>
       <div>
@@ -143,8 +143,59 @@
       <div class="flex items-end md:col-span-2">
         <label class="inline-flex items-center gap-2 text-xs text-white/70">
           <input type="checkbox" name="schedule_enabled" {% if sync and sync.schedule_enabled %}checked{% endif %} />
-          Programación automática
+          Programación automática (el scheduler la encola cada intervalo; no ejecuta al crear)
         </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel p-5">
+    <h2 class="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">rclone (esta sync)</h2>
+    <p class="mb-4 text-xs text-white/45">Flags por nube. Ajusta transfers/tpslimit según Drive, OneDrive, etc.</p>
+    <div class="grid gap-4 md:grid-cols-2">
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">transfers</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="rclone_transfers" value="{{ sync.rclone_transfers if sync else 1 }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">checkers</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="rclone_checkers" value="{{ sync.rclone_checkers if sync else 1 }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">retries</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="rclone_retries" value="{{ sync.rclone_retries if sync else 10 }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">low-level-retries</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="number" min="1" name="rclone_low_level_retries" value="{{ sync.rclone_low_level_retries if sync else 10 }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">timeout</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_timeout" value="{{ sync.rclone_timeout if sync else '0' }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">contimeout</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_contimeout" value="{{ sync.rclone_contimeout if sync else '1m' }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">buffer-size</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_buffer_size" value="{{ sync.rclone_buffer_size if sync else '16M' }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">tpslimit</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_tpslimit" value="{{ sync.rclone_tpslimit if sync else '2' }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">tpslimit-burst</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_tpslimit_burst" value="{{ sync.rclone_tpslimit_burst if sync else '1' }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">drive-chunk-size</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_drive_chunk_size" value="{{ sync.rclone_drive_chunk_size if sync else '32M' }}" required />
+      </div>
+      <div>
+        <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">onedrive-chunk-size</label>
+        <input class="input-field w-full px-3 py-2 text-sm" type="text" name="rclone_onedrive_chunk_size" value="{{ sync.rclone_onedrive_chunk_size if sync else '10M' }}" required />
       </div>
     </div>
   </section>

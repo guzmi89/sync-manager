@@ -7,7 +7,7 @@ from app.core.database import Base, engine
 
 
 def _ensure_sync_config_columns() -> None:
-    """Añade columnas nuevas de rotación si la tabla ya existía."""
+    """Añade columnas nuevas si la tabla ya existía."""
     cols = {
         "rotation_enabled": {
             "sqlite": "ALTER TABLE sync_configs ADD COLUMN rotation_enabled BOOLEAN DEFAULT 0",
@@ -28,6 +28,50 @@ def _ensure_sync_config_columns() -> None:
         "concurrent_copies": {
             "sqlite": "ALTER TABLE sync_configs ADD COLUMN concurrent_copies INTEGER DEFAULT 1",
             "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS concurrent_copies INTEGER DEFAULT 1",
+        },
+        "rclone_transfers": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_transfers INTEGER DEFAULT 1",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_transfers INTEGER DEFAULT 1",
+        },
+        "rclone_checkers": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_checkers INTEGER DEFAULT 1",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_checkers INTEGER DEFAULT 1",
+        },
+        "rclone_retries": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_retries INTEGER DEFAULT 10",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_retries INTEGER DEFAULT 10",
+        },
+        "rclone_low_level_retries": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_low_level_retries INTEGER DEFAULT 10",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_low_level_retries INTEGER DEFAULT 10",
+        },
+        "rclone_timeout": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_timeout VARCHAR(40) DEFAULT '0'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_timeout VARCHAR(40) DEFAULT '0'",
+        },
+        "rclone_contimeout": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_contimeout VARCHAR(40) DEFAULT '1m'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_contimeout VARCHAR(40) DEFAULT '1m'",
+        },
+        "rclone_buffer_size": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_buffer_size VARCHAR(40) DEFAULT '16M'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_buffer_size VARCHAR(40) DEFAULT '16M'",
+        },
+        "rclone_drive_chunk_size": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_drive_chunk_size VARCHAR(40) DEFAULT '32M'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_drive_chunk_size VARCHAR(40) DEFAULT '32M'",
+        },
+        "rclone_onedrive_chunk_size": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_onedrive_chunk_size VARCHAR(40) DEFAULT '10M'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_onedrive_chunk_size VARCHAR(40) DEFAULT '10M'",
+        },
+        "rclone_tpslimit": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_tpslimit VARCHAR(40) DEFAULT '2'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_tpslimit VARCHAR(40) DEFAULT '2'",
+        },
+        "rclone_tpslimit_burst": {
+            "sqlite": "ALTER TABLE sync_configs ADD COLUMN rclone_tpslimit_burst VARCHAR(40) DEFAULT '1'",
+            "postgres": "ALTER TABLE sync_configs ADD COLUMN IF NOT EXISTS rclone_tpslimit_burst VARCHAR(40) DEFAULT '1'",
         },
     }
     dialect = engine.dialect.name

@@ -21,6 +21,17 @@ class SyncConfigCreate(BaseModel):
     quota_gb: int = 720
     sleep_between_accounts: int = 120
     dest_remotes: list[str] = []
+    rclone_transfers: int = 1
+    rclone_checkers: int = 1
+    rclone_retries: int = 10
+    rclone_low_level_retries: int = 10
+    rclone_timeout: str = "0"
+    rclone_contimeout: str = "1m"
+    rclone_buffer_size: str = "16M"
+    rclone_drive_chunk_size: str = "32M"
+    rclone_onedrive_chunk_size: str = "10M"
+    rclone_tpslimit: str = "2"
+    rclone_tpslimit_burst: str = "1"
 
 
 class SyncConfigUpdate(SyncConfigCreate):
@@ -57,6 +68,17 @@ class SyncConfigOut(BaseModel):
     dest_folder: str
     quota_gb: int
     sleep_between_accounts: int
+    rclone_transfers: int
+    rclone_checkers: int
+    rclone_retries: int
+    rclone_low_level_retries: int
+    rclone_timeout: str
+    rclone_contimeout: str
+    rclone_buffer_size: str
+    rclone_drive_chunk_size: str
+    rclone_onedrive_chunk_size: str
+    rclone_tpslimit: str
+    rclone_tpslimit_burst: str
     dest_accounts: list[DestAccountOut] = []
     created_at: datetime
     updated_at: datetime

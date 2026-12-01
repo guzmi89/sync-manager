@@ -23,7 +23,7 @@ from app.core.rclone_client import (
     lsjson,
 )
 from app.core.rotation import DestRotator, resolve_roots
-from app.core.runtime_settings import get_rclone_tunables, get_sleep_after_429, get_telegram_config
+from app.core.runtime_settings import get_sleep_after_429, get_telegram_config, tunables_from_sync
 from app.db.models import FileEvent, SyncConfig, SyncRun
 
 
@@ -703,7 +703,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
         # Cargar cuentas de rotación
         _ = sync.dest_accounts
 
-        rclone_cfg = get_rclone_tunables(db)
+        rclone_cfg = tunables_from_sync(sync)
         telegram_cfg = get_telegram_config(db)
         sleep_429 = get_sleep_after_429(db)
         max_retries = max(1, int(sync.max_retries or 3))
