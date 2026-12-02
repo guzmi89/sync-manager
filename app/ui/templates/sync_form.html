@@ -4,7 +4,7 @@
 <div class="mb-8">
   <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Sync</p>
   <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">{% if is_edit %}Editar sincronización{% else %}Nueva sincronización{% endif %}</h1>
-  <p class="mt-1 text-sm text-white/50">Elige un remote de rclone.conf y escribe la carpeta (vacío = raíz).</p>
+  <p class="mt-1 text-sm text-white/50">Elige remote + carpeta (vacío = raíz). Con rotación activada, el destino de escritura lo define el pool, no el lado A/B correspondiente.</p>
 </div>
 
 {% if verify_flash %}
@@ -35,10 +35,13 @@
       <input class="input-field w-full px-3 py-2 text-sm" name="name" required placeholder="Ej. Películas Drive → SharePoint" value="{{ sync.name if sync else '' }}" />
     </div>
     <div id="field-path-a">
-      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Lado A</label>
-      <p class="mb-1 text-[11px] text-white/40">Remote + carpeta (vacío = raíz). Resultado: <span class="font-mono text-white/55">remote:carpeta</span></p>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">
+        Lado A
+        <span id="role-a" class="ml-2 font-normal normal-case tracking-normal text-white/40"></span>
+      </label>
+      <p id="help-a" class="mb-1 text-[11px] text-white/40">Remote + carpeta (vacío = raíz).</p>
       {% if rclone_remotes %}
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2 path-controls">
         <select id="remote_a" class="input-field min-w-[10rem] flex-1 px-3 py-2 text-sm font-mono" aria-label="Remote A">
           <option value="">— remote —</option>
           {% for r in rclone_remotes %}
@@ -46,21 +49,25 @@
           {% endfor %}
         </select>
         <input id="folder_a" class="input-field min-w-0 flex-[2] px-3 py-2 text-sm font-mono" placeholder="Carpeta (opcional)" value="{{ path_a_folder }}" aria-label="Carpeta A" />
-        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px] verify-btn" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
       </div>
       <input type="hidden" id="path_a" name="path_a" value="{{ sync.path_a if sync else '' }}" />
       {% else %}
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2 path-controls">
         <input id="path_a" class="input-field min-w-0 flex-1 px-3 py-2 text-sm font-mono" name="path_a" placeholder="mi-remote:carpeta/subcarpeta" value="{{ sync.path_a if sync else '' }}" />
-        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px] verify-btn" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="a">Verificar</button>
       </div>
       {% endif %}
+      <p id="lock-note-a" class="mt-2 hidden text-[11px] text-amber-200/80">Destino lo define el pool de rotación (abajo). Este campo no se usa.</p>
     </div>
     <div id="field-path-b">
-      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Lado B</label>
-      <p class="mb-1 text-[11px] text-white/40">Misma idea que A. Con rotación, el destino de escritura sale del pool.</p>
+      <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">
+        Lado B
+        <span id="role-b" class="ml-2 font-normal normal-case tracking-normal text-white/40"></span>
+      </label>
+      <p id="help-b" class="mb-1 text-[11px] text-white/40">Remote + carpeta (vacío = raíz).</p>
       {% if rclone_remotes %}
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2 path-controls">
         <select id="remote_b" class="input-field min-w-[10rem] flex-1 px-3 py-2 text-sm font-mono" aria-label="Remote B">
           <option value="">— remote —</option>
           {% for r in rclone_remotes %}
@@ -68,15 +75,16 @@
           {% endfor %}
         </select>
         <input id="folder_b" class="input-field min-w-0 flex-[2] px-3 py-2 text-sm font-mono" placeholder="Carpeta (opcional)" value="{{ path_b_folder }}" aria-label="Carpeta B" />
-        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px] verify-btn" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
       </div>
       <input type="hidden" id="path_b" name="path_b" value="{{ sync.path_b if sync else '' }}" />
       {% else %}
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2 path-controls">
         <input id="path_b" class="input-field min-w-0 flex-1 px-3 py-2 text-sm font-mono" name="path_b" placeholder="otro-remote:carpeta" value="{{ sync.path_b if sync else '' }}" />
-        <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
+        <button type="submit" class="btn-ghost px-3 py-2 text-[10px] verify-btn" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="b">Verificar</button>
       </div>
       {% endif %}
+      <p id="lock-note-b" class="mt-2 hidden text-[11px] text-amber-200/80">Destino lo define el pool de rotación (abajo). Este campo no se usa.</p>
     </div>
     <label class="inline-flex items-center gap-2 text-xs text-white/70">
       <input type="checkbox" name="enabled" {% if not sync or sync.enabled %}checked{% endif %} />
@@ -111,7 +119,7 @@
       </label>
     </div>
     <label class="inline-flex items-center gap-2 text-xs text-white/70" id="opt-invert">
-      <input type="checkbox" name="invert" {% if sync and sync.invert %}checked{% endif %} />
+      <input type="checkbox" name="invert" id="invert" {% if sync and sync.invert %}checked{% endif %} />
       Invertir (A se iguala a B)
     </label>
     <label class="inline-flex items-center gap-2 text-xs text-white/70" id="opt-clean">
@@ -129,8 +137,8 @@
       </label>
     </div>
     <p class="text-xs text-white/45">
-      Solo afecta a donde se <span class="text-white/70">escriben</span> archivos.
-      Elige remotes del conf; la carpeta compartida es la misma en todas (vacío = raíz).
+      El pool son las cuentas donde se <span class="text-white/70">escriben</span> los ficheros.
+      La primera marcada (orden del listado) es la primera en usarse; al llenar el tope GB pasa a la siguiente.
     </p>
     <div id="rotation-fields" class="space-y-4">
       <div>
@@ -145,19 +153,22 @@
           {% endfor %}
         </div>
         <textarea class="hidden" name="dest_remotes" id="dest_remotes" rows="1">{{ dest_remotes_text }}</textarea>
-        <p class="mt-1 text-[11px] text-white/35">El orden de rotación es el del listado (arriba → abajo).</p>
+        <p class="mt-1 text-[11px] text-white/35">Orden de rotación = orden del listado (arriba → abajo), solo las marcadas.</p>
         {% else %}
         <textarea class="input-field w-full px-3 py-2 text-sm font-mono" name="dest_remotes" id="dest_remotes" rows="4" placeholder="cuenta01&#10;cuenta02&#10;cuenta03">{{ dest_remotes_text }}</textarea>
-        <p class="mt-1 text-[11px] text-white/35">Un remote por línea, sin <span class="font-mono">:</span>.</p>
+        <p class="mt-1 text-[11px] text-white/35">Un remote por línea, sin <span class="font-mono">:</span>. La primera línea es la primera cuenta.</p>
         {% endif %}
       </div>
       <div>
         <label class="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/55">Subcarpeta compartida (opcional)</label>
         <div class="flex flex-wrap gap-2">
-          <input class="input-field min-w-0 flex-1 px-3 py-2 text-sm font-mono" name="dest_folder" placeholder="Vacío = raíz · ej. PELICULAS/2024" value="{{ sync.dest_folder if sync else '' }}" />
+          <input class="input-field min-w-0 flex-1 px-3 py-2 text-sm font-mono" name="dest_folder" placeholder="Vacío = raíz · ej. nuevocontenido" value="{{ sync.dest_folder if sync else '' }}" />
           <button type="submit" class="btn-ghost px-3 py-2 text-[10px]" formaction="/syncs/verify-path" formmethod="post" formnovalidate name="verify_target" value="dest">Verificar 1ª</button>
         </div>
-        <p class="mt-1 text-[11px] text-white/35">Resultado: <span class="font-mono">cuenta01:PELICULAS/2024</span> o <span class="font-mono">cuenta01:</span> si está vacío.</p>
+        <p class="mt-1 text-[11px] text-white/35">
+          Misma ruta en <span class="text-white/55">todas</span> las cuentas del pool. Vacío = raíz.
+          No usa la carpeta de A/B. Ej.: <span class="font-mono text-white/55">usuario24:nuevocontenido</span>
+        </p>
       </div>
       <div class="grid gap-4 md:grid-cols-2">
         <div>
@@ -240,15 +251,76 @@
 </form>
 
 <script>
+  function currentMode() {
+    return document.querySelector('input[name="mode"]:checked')?.value || "sync";
+  }
+  function writeSide() {
+    const mode = currentMode();
+    if (mode === "merge") return "a";
+    if (document.getElementById("invert")?.checked) return "a";
+    return "b";
+  }
+  function setSideLocked(side, locked) {
+    const field = document.getElementById("field-path-" + side);
+    const note = document.getElementById("lock-note-" + side);
+    if (!field) return;
+    field.style.opacity = locked ? "0.45" : "1";
+    if (note) note.classList.toggle("hidden", !locked);
+    field.querySelectorAll(".path-controls select, .path-controls input, .path-controls button").forEach((el) => {
+      if (el.type === "hidden") return;
+      // readonly en inputs con name para que sigan enviándose; disabled en el resto
+      if (el.tagName === "INPUT" && el.name && el.type !== "checkbox") {
+        el.readOnly = locked;
+      } else {
+        el.disabled = locked;
+      }
+    });
+  }
+  function updateSideRoles() {
+    const rot = document.getElementById("rotation_enabled")?.checked;
+    const write = writeSide();
+    const roleA = document.getElementById("role-a");
+    const roleB = document.getElementById("role-b");
+    const helpA = document.getElementById("help-a");
+    const helpB = document.getElementById("help-b");
+    if (rot) {
+      if (write === "a") {
+        if (roleA) roleA.textContent = "— destino (pool)";
+        if (roleB) roleB.textContent = "— origen";
+        if (helpA) helpA.textContent = "Bloqueado: el destino lo define el pool de rotación.";
+        if (helpB) helpB.textContent = "Origen de lectura. Remote + carpeta (vacío = raíz).";
+      } else {
+        if (roleA) roleA.textContent = "— origen";
+        if (roleB) roleB.textContent = "— destino (pool)";
+        if (helpA) helpA.textContent = "Origen de lectura. Remote + carpeta (vacío = raíz).";
+        if (helpB) helpB.textContent = "Bloqueado: el destino lo define el pool de rotación.";
+      }
+    } else {
+      if (write === "a") {
+        if (roleA) roleA.textContent = "— destino";
+        if (roleB) roleB.textContent = "— origen";
+      } else {
+        if (roleA) roleA.textContent = "— origen";
+        if (roleB) roleB.textContent = "— destino";
+      }
+      if (helpA) helpA.textContent = "Remote + carpeta (vacío = raíz).";
+      if (helpB) helpB.textContent = "Remote + carpeta (vacío = raíz).";
+    }
+  }
   function syncModeUi() {
-    const mode = document.querySelector('input[name="mode"]:checked')?.value || "sync";
+    const mode = currentMode();
     document.getElementById("opt-invert").style.opacity = mode === "sync" ? "1" : "0.35";
     document.getElementById("opt-clean").style.opacity = mode === "merge" ? "1" : "0.35";
+    rotationUi();
   }
   function rotationUi() {
-    const on = document.getElementById("rotation_enabled")?.checked;
+    const on = !!document.getElementById("rotation_enabled")?.checked;
     const box = document.getElementById("rotation-fields");
     if (box) box.style.opacity = on ? "1" : "0.4";
+    const write = writeSide();
+    setSideLocked("a", on && write === "a");
+    setSideLocked("b", on && write === "b");
+    updateSideRoles();
   }
   function composePath(remoteEl, folderEl, pathEl) {
     if (!remoteEl || !pathEl) return;
@@ -276,6 +348,7 @@
     ta.value = names.join("\n");
   }
   document.querySelectorAll('input[name="mode"]').forEach((el) => el.addEventListener("change", syncModeUi));
+  document.getElementById("invert")?.addEventListener("change", rotationUi);
   document.getElementById("rotation_enabled")?.addEventListener("change", rotationUi);
   ["remote_a", "folder_a", "remote_b", "folder_b"].forEach((id) => {
     document.getElementById(id)?.addEventListener("change", syncPathFields);
@@ -287,7 +360,6 @@
     syncDestRemotes();
   });
   syncModeUi();
-  rotationUi();
   syncPathFields();
   syncDestRemotes();
 </script>
