@@ -105,8 +105,14 @@
         {% endif %}
       </div>
       <div class="flex flex-wrap gap-2">
+        {% set busy = last and last.status in ['queued', 'running'] %}
         <form action="/syncs/{{ sync.id }}/run" method="post">
-          <button class="btn-primary px-3 py-2 text-[10px]" type="submit" {% if not sync.enabled %}disabled{% endif %}>Ejecutar</button>
+          <button
+            class="btn-primary px-3 py-2 text-[10px]"
+            type="submit"
+            {% if not sync.enabled or busy %}disabled{% endif %}
+            {% if busy %}title="Ya hay una ejecución en curso"{% endif %}
+          >Ejecutar</button>
         </form>
         <a href="/syncs/{{ sync.id }}/edit" class="btn-ghost px-3 py-2 text-[10px]">Editar</a>
         <form action="/syncs/{{ sync.id }}/test" method="post">

@@ -790,8 +790,11 @@ def sync_run_now(sync_id: int, request: Request, db: Session = Depends(get_db)) 
         enqueue_run(db, sync_id=sync_id, trigger="manual")
         request.session["flash"] = "Ejecución encolada."
         request.session["flash_ok"] = True
-    except ValueError:
-        request.session["flash"] = "No se pudo encolar: sync no encontrada."
+    except ValueError as exc:
+        detail = str(exc) or "No se pudo encolar."
+        if "no encontrada" in detail.lower():
+            detail = "No se pudo encolar: sync no encontrada."
+        request.session["flash"] = detail
         request.session["flash_ok"] = False
     return RedirectResponse(url="/", status_code=303)
 

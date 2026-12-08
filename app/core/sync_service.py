@@ -123,10 +123,11 @@ def enqueue_run(db: Session, *, sync_id: int, trigger: str = "manual") -> SyncRu
     if not sync:
         raise ValueError("Sync no encontrada")
 
-    if trigger == "scheduler":
-        active = get_active_run(db, sync_id=sync_id)
-        if active:
+    active = get_active_run(db, sync_id=sync_id)
+    if active:
+        if trigger == "scheduler":
             return active
+        raise ValueError("Ya hay una ejecución en cola o en curso")
 
     run = SyncRun(
         sync_id=sync.id,
