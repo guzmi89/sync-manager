@@ -33,7 +33,7 @@
     <li class="px-4 py-3">
       <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
       <span class="ml-2 break-all">{{ e.path }}</span>
-      <span class="ml-2 text-xs text-white/35">{{ e.size }} B</span>
+      <span class="ml-2 text-xs text-white/35">{% if e.size %}{{ '%.2f'|format(e.size / 1073741824) }} GB{% else %}—{% endif %}</span>
     </li>
     {% else %}
     <li class="px-4 py-8 text-center text-white/40">Sin movimientos este día.</li>

@@ -31,7 +31,7 @@
       <tr class="border-b border-white/5 align-top">
         <td class="px-4 py-3 whitespace-nowrap text-xs text-white/45">{{ e.created_at }}</td>
         <td class="px-4 py-3 text-xs uppercase tracking-wider">{{ e.status }}</td>
-        <td class="px-4 py-3 text-xs text-white/45">{{ e.size }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/45">{% if e.size %}{{ '%.2f'|format(e.size / 1073741824) }} GB{% else %}—{% endif %}</td>
         <td class="px-4 py-3 break-all">{{ e.path }}</td>
         <td class="px-4 py-3 break-all text-xs text-white/45">{{ e.detail[:240] }}{% if e.detail|length > 240 %}…{% endif %}</td>
       </tr>
