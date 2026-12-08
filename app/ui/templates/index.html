@@ -40,7 +40,11 @@
       <p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">En vivo</p>
       <h2 class="mt-1 text-xl font-bold" id="live-title">—</h2>
       <p class="mt-1 text-sm text-white/55" id="live-message">—</p>
-      <p class="mt-2 text-xs text-white/40">Archivo actual: <span id="live-file" class="text-white/80">—</span></p>
+      <p class="mt-2 text-xs text-white/40">
+        Inicio: <span id="live-started" class="text-white/80">—</span>
+        · Copiados: <span id="live-gb" class="text-white/80">0.00 GB</span>
+      </p>
+      <p class="mt-1 text-xs text-white/40">Archivo actual: <span id="live-file" class="text-white/80">—</span></p>
     </div>
     <form id="live-cancel-form" method="post" action="#">
       <button type="submit" class="btn-ghost px-3 py-2 text-[10px] text-rose-200 border-rose-400/40">Cancelar</button>
@@ -141,6 +145,8 @@
       panel.classList.remove("hidden");
       document.getElementById("live-title").textContent = `${data.run.sync_name || "Sync"} #${data.run.id}`;
       document.getElementById("live-message").textContent = data.run.message || "";
+      document.getElementById("live-started").textContent = data.run.started_at_label || "—";
+      document.getElementById("live-gb").textContent = (data.counts && data.counts.gb_copied) || "0.00 GB";
       document.getElementById("live-file").textContent = data.run.current_file || "—";
       document.getElementById("c-copied").textContent = data.counts.copied || 0;
       document.getElementById("c-deleted").textContent = data.counts.deleted || 0;

@@ -1,9 +1,11 @@
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -32,6 +34,27 @@ from app.db.schemas import RunCreate, RunOut, SyncConfigCreate, SyncConfigOut, S
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
 FAVICON_PATH = STATIC_DIR / "favicon.svg"
+_GIB = 1024**3
+
+
+def _sum_copied_bytes(db: Session, run_id: int) -> int:
+    total = (
+        db.query(func.coalesce(func.sum(FileEvent.size), 0))
+        .filter(FileEvent.run_id == run_id, FileEvent.status == "copied")
+        .scalar()
+    )
+    return int(total or 0)
+
+
+def _format_gb(num_bytes: int) -> str:
+    return f"{(int(num_bytes or 0) / _GIB):.2f} GB"
+
+
+def _format_dt(value: datetime | None) -> str:
+    if not value:
+        return "—"
+    return value.strftime("%Y-%m-%d %H:%M") + " UTC"
+
 
 app = FastAPI(title=settings.app_name)
 app.add_middleware(
@@ -339,11 +362,14 @@ def runs_live(request: Request, db: Session = Depends(get_db)) -> dict:
         .limit(50)
         .all()
     )
+    bytes_copied = _sum_copied_bytes(db, run.id)
     counts = {
         "copied": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "copied").count(),
         "deleted": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "deleted").count(),
         "skipped": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "skipped").count(),
         "error": db.query(FileEvent).filter(FileEvent.run_id == run.id, FileEvent.status == "error").count(),
+        "bytes_copied": bytes_copied,
+        "gb_copied": _format_gb(bytes_copied),
     }
     return {
         "active": True,
@@ -357,6 +383,7 @@ def runs_live(request: Request, db: Session = Depends(get_db)) -> dict:
             "current_file": run.current_file or "",
             "cancel_requested": bool(run.cancel_requested),
             "started_at": run.started_at.isoformat() if run.started_at else None,
+            "started_at_label": _format_dt(run.started_at),
             "created_at": run.created_at.isoformat(),
         },
         "events": [
@@ -909,11 +936,30 @@ def runs_page(
         .order_by(SyncRun.created_at.desc())
         .all()
     )
+    run_ids = [r.id for r in runs]
+    bytes_by_run: dict[int, int] = {}
+    if run_ids:
+        rows = (
+            db.query(FileEvent.run_id, func.coalesce(func.sum(FileEvent.size), 0))
+            .filter(FileEvent.run_id.in_(run_ids), FileEvent.status == "copied")
+            .group_by(FileEvent.run_id)
+            .all()
+        )
+        bytes_by_run = {int(rid): int(total or 0) for rid, total in rows}
+    runs_view = [
+        {
+            "run": r,
+            "started_label": _format_dt(r.started_at),
+            "ended_label": _format_dt(r.ended_at),
+            "gb_copied": _format_gb(bytes_by_run.get(r.id, 0)),
+        }
+        for r in runs
+    ]
     return templates.TemplateResponse(
         request,
         "runs.html",
         {
-            "runs": runs,
+            "runs_view": runs_view,
             "selected_day": selected_day,
             "day_options": day_options,
             **_base_ui_context(request, db),

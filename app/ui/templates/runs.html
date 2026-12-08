@@ -22,21 +22,26 @@
         <th class="px-4 py-3">ID</th>
         <th class="px-4 py-3">Sync</th>
         <th class="px-4 py-3">Estado</th>
-        <th class="px-4 py-3">Trigger</th>
+        <th class="px-4 py-3">Inicio</th>
+        <th class="px-4 py-3">Fin</th>
+        <th class="px-4 py-3">GB</th>
         <th class="px-4 py-3">Resumen</th>
       </tr>
     </thead>
     <tbody>
-      {% for run in runs %}
+      {% for item in runs_view %}
+      {% set run = item.run %}
       <tr class="border-b border-white/5 hover:bg-white/[0.03]">
         <td class="px-4 py-3"><a class="text-[var(--accent)] hover:underline" href="/runs/{{ run.id }}">#{{ run.id }}</a></td>
         <td class="px-4 py-3">{{ run.sync_name or '—' }}</td>
         <td class="px-4 py-3 uppercase tracking-wider text-xs">{{ run.status }}</td>
-        <td class="px-4 py-3 text-white/55">{{ run.trigger }}</td>
-        <td class="px-4 py-3 text-white/55">{{ run.message[:100] }}{% if run.message|length > 100 %}…{% endif %}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/55">{{ item.started_label }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/55">{{ item.ended_label }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/80">{{ item.gb_copied }}</td>
+        <td class="px-4 py-3 text-white/55">{{ run.message[:80] }}{% if run.message|length > 80 %}…{% endif %}</td>
       </tr>
       {% else %}
-      <tr><td colspan="5" class="px-4 py-8 text-center text-white/40">Sin ejecuciones este día.</td></tr>
+      <tr><td colspan="7" class="px-4 py-8 text-center text-white/40">Sin ejecuciones este día.</td></tr>
       {% endfor %}
     </tbody>
   </table>

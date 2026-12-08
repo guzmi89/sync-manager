@@ -3,7 +3,9 @@
 <div class="mb-8">
   <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-[var(--accent)]">Run #{{ run.id }}</p>
   <h1 class="mt-1 text-3xl font-bold tracking-tight text-white">{{ run.sync_name or 'Sync' }}</h1>
-  <p class="mt-1 text-sm text-white/50">{{ run.status }} · {{ run.trigger }} · {{ run.message }}</p>
+  <p class="mt-1 text-sm text-white/50">{{ run.status }} · {{ run.trigger }} · {{ gb_copied }}</p>
+  <p class="mt-1 text-xs text-white/40">Inicio: {{ started_label }} · Fin: {{ ended_label }}</p>
+  <p class="mt-2 text-sm text-white/50">{{ run.message }}</p>
 </div>
 
 <div class="mb-4 flex gap-2">
