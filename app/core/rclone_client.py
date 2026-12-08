@@ -1,6 +1,12 @@
+from __future__ import annotations
+
 import json
+import queue
 import re
 import subprocess
+import threading
+import time
+from collections.abc import Callable
 
 
 class RcloneError(RuntimeError):
@@ -12,6 +18,11 @@ _QUOTA_RE = re.compile(
     r"storageQuotaExceeded|quotaExceeded|uploadLimitExceeded|dailyLimitExceeded|"
     r"userRateLimitExceeded|exceeded.{0,40}quota|quota.{0,40}exceeded",
     re.IGNORECASE,
+)
+# Ej.: "Transferred: 1.234 GiB / 1.234 GiB, 100%, 15.678 MiB/s, ETA 0s"
+_SPEED_RE = re.compile(
+    r"Transferred:.*?,\s*([\d.]+)\s*([KMGT]?i?B)/s",
+    re.IGNORECASE | re.DOTALL,
 )
 
 
@@ -37,6 +48,33 @@ def is_rate_limited(output: str) -> bool:
 
 def is_quota_exceeded(output: str) -> bool:
     return bool(_QUOTA_RE.search(output or ""))
+
+
+def parse_rclone_transfer_speed(text: str) -> str | None:
+    """Extrae la última velocidad reportada por rclone (ej. '15.7 MiB/s')."""
+    if not text:
+        return None
+    matches = list(_SPEED_RE.finditer(text))
+    if not matches:
+        return None
+    value, unit = matches[-1].group(1), matches[-1].group(2)
+    try:
+        num = float(value)
+    except ValueError:
+        return None
+    if num <= 0:
+        return None
+    return f"{num:g} {unit}/s"
+
+
+def format_speed_from_elapsed(size_bytes: int, elapsed_s: float) -> str | None:
+    """Fallback: media por tiempo de pared (MiB/s)."""
+    if elapsed_s <= 0.05 or size_bytes <= 0:
+        return None
+    mib_s = (size_bytes / (1024 * 1024)) / elapsed_s
+    if mib_s <= 0:
+        return None
+    return f"{mib_s:.2f} MiB/s"
 
 
 def remote_root(remote_name: str, folder: str) -> str:
@@ -115,7 +153,6 @@ def remote_file_size(remote_path: str) -> int | None:
         return None
     if not isinstance(data, list) or not data:
         return None
-    # Si apunta a un fichero, rclone suele devolver 1 entrada (a veces con Path relativo).
     entry = data[0]
     if not isinstance(entry, dict):
         return None
@@ -181,11 +218,127 @@ def _base_flags(tunables: dict | None) -> list[str]:
     ]
 
 
-def copyto(source_path: str, destination_path: str, tunables: dict | None = None) -> tuple[bool, str]:
-    args = ["copyto", *_base_flags(tunables), source_path, destination_path]
-    result = _run_rclone(args)
-    combined = (result.stdout + "\n" + result.stderr).strip()
-    return result.returncode == 0, combined
+def copyto(
+    source_path: str,
+    destination_path: str,
+    tunables: dict | None = None,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+    size_hint: int = 0,
+) -> tuple[bool, str, str | None]:
+    """
+    Copia un fichero con stats en streaming.
+    Devuelve (ok, log_completo, velocidad_final_o_None).
+    """
+    args = [
+        "copyto",
+        *_base_flags(tunables),
+        "--stats",
+        "1m",
+        "--stats-one-line",
+        source_path,
+        destination_path,
+    ]
+    cmd = ["rclone", *args]
+    t0 = time.monotonic()
+    log_chunks: list[str] = []
+    last_speed: str | None = None
+    cancelled = False
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+    except OSError as exc:
+        return False, str(exc), None
+
+    assert proc.stdout is not None
+    line_q: queue.Queue[str | None] = queue.Queue()
+
+    def _reader() -> None:
+        try:
+            for line in proc.stdout:
+                line_q.put(line)
+        finally:
+            line_q.put(None)
+
+    threading.Thread(target=_reader, daemon=True).start()
+
+    while True:
+        if should_cancel and should_cancel():
+            cancelled = True
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            break
+        try:
+            line = line_q.get(timeout=0.5)
+        except queue.Empty:
+            if proc.poll() is not None:
+                # Drenar restos
+                while True:
+                    try:
+                        rest = line_q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if rest is None:
+                        break
+                    log_chunks.append(rest)
+                    speed = parse_rclone_transfer_speed(rest)
+                    if speed:
+                        last_speed = speed
+                        if on_progress:
+                            on_progress(speed)
+                break
+            continue
+
+        if line is None:
+            break
+        log_chunks.append(line)
+        speed = parse_rclone_transfer_speed(line)
+        if speed:
+            last_speed = speed
+            if on_progress:
+                on_progress(speed)
+
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            proc.wait(timeout=5)
+
+    combined = "".join(log_chunks).strip()
+    elapsed = time.monotonic() - t0
+    if cancelled:
+        if combined:
+            combined = f"{combined}\n[cancelled]"
+        else:
+            combined = "[cancelled]"
+        return False, combined, last_speed
+
+    ok = proc.returncode == 0
+    if not last_speed:
+        last_speed = parse_rclone_transfer_speed(combined)
+    if not last_speed:
+        last_speed = format_speed_from_elapsed(int(size_hint or 0), elapsed)
+    return ok, combined, last_speed
 
 
 def deletefile(remote_path: str, tunables: dict | None = None) -> tuple[bool, str]:

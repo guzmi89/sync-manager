@@ -149,7 +149,13 @@
       document.getElementById("live-cancel-form").action = `/runs/${data.run.id}/cancel`;
       const list = document.getElementById("live-events");
       list.innerHTML = (data.events || []).map((e) => {
-        return `<li class="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2"><span class="text-[10px] uppercase tracking-wider text-white/45">${e.status}</span> <span class="break-all">${e.path}</span></li>`;
+        const detail = (e.detail || "").trim();
+        const speedMatch = detail.match(/([\d.]+\s+[KMGT]?i?B\/s)\s*$/i);
+        const speed = speedMatch ? speedMatch[1] : "";
+        const extra = speed
+          ? `<span class="ml-2 text-[11px] text-[var(--accent)]">${speed}</span>`
+          : (detail ? `<span class="mt-1 block break-all text-[11px] text-white/35">${detail.slice(0, 160)}${detail.length > 160 ? "…" : ""}</span>` : "");
+        return `<li class="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2"><span class="text-[10px] uppercase tracking-wider text-white/45">${e.status}</span> <span class="break-all">${e.path}</span>${extra}</li>`;
       }).join("");
     } catch (_) {}
   }

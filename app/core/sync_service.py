@@ -316,26 +316,47 @@ def _copy_one(
         dst = join_remote(dest_root_eff, rel)
         account_label = acc.remote_name if acc else dest_root_eff
 
+        base_msg = (
+            f"Copiando via {account_label}... "
+            f"(ok={counters['copied']}, err={counters['errors']})"
+        )
         with lock:
-            _set_run_progress(
-                db,
-                run,
-                message=(
-                    f"Copiando via {account_label}... "
-                    f"(ok={counters['copied']}, err={counters['errors']})"
-                ),
-                current_file=rel,
-            )
+            _set_run_progress(db, run, message=base_msg, current_file=rel)
 
         success = False
         last_output = ""
+        last_speed: str | None = None
         quota_hit = False
         for _attempt in range(1, max_retries + 1):
             with lock:
                 if _is_cancel_requested(db, run):
                     return False
-            ok, output = copyto(src, dst, rclone_cfg)
+
+            def _on_progress(speed: str, _label=account_label, _base=base_msg) -> None:
+                with lock:
+                    _set_run_progress(
+                        db,
+                        run,
+                        message=f"{_base} · {speed}",
+                        current_file=rel,
+                    )
+
+            def _should_cancel() -> bool:
+                with lock:
+                    return _is_cancel_requested(db, run)
+
+            ok, output, speed = copyto(
+                src,
+                dst,
+                rclone_cfg,
+                on_progress=_on_progress,
+                should_cancel=_should_cancel,
+                size_hint=size,
+            )
             last_output = output
+            last_speed = speed
+            if _should_cancel():
+                return False
             if ok:
                 success = True
                 break
@@ -364,6 +385,7 @@ def _copy_one(
         if success:
             if rotator and rotator.enabled and acc is not None:
                 rotator.record_upload(acc, size)
+            speed_part = f" · {last_speed}" if last_speed else ""
             with lock:
                 counters["copied"] += 1
                 _record_event(
@@ -371,11 +393,14 @@ def _copy_one(
                     run.id,
                     rel,
                     "copied",
-                    f"{src} → {dst}",
+                    f"{src} → {dst}{speed_part}",
                     size=size,
                 )
             send_telegram(
-                f'✅ Copiado en <b>{run.sync_name}</b> [{account_label}]: "{rel}"',
+                (
+                    f'✅ Copiado en <b>{run.sync_name}</b> [{account_label}]: "{rel}"'
+                    + (f"\n{last_speed}" if last_speed else "")
+                ),
                 telegram_cfg,
             )
             if sleep_between > 0:
