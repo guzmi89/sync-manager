@@ -983,7 +983,14 @@ def run_detail_page(run_id: int, request: Request, db: Session = Depends(get_db)
     return templates.TemplateResponse(
         request,
         "run_detail.html",
-        {"run": run, "events": events, **_base_ui_context(request, db)},
+        {
+            "run": run,
+            "events": events,
+            "started_label": _format_dt(run.started_at),
+            "ended_label": _format_dt(run.ended_at),
+            "gb_copied": _format_gb(_sum_copied_bytes(db, run.id)),
+            **_base_ui_context(request, db),
+        },
     )
 
 
