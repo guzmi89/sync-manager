@@ -312,7 +312,9 @@ def trigger_run(
     try:
         return [enqueue_run(db, sync_id=payload.sync_id, trigger=payload.trigger or "manual")]
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        detail = str(exc)
+        code = 404 if "no encontrada" in detail.lower() else 409
+        raise HTTPException(status_code=code, detail=detail) from exc
 
 
 @app.get("/api/runs", response_model=list[RunOut])
