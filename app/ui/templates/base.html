@@ -73,6 +73,21 @@
         background: rgba(255, 255, 255, 0.06);
         border-color: var(--accent-border);
       }
+      .btn-primary:disabled,
+      .btn-ghost:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+        filter: none;
+        pointer-events: none;
+      }
+      .btn-primary:disabled {
+        background: #3a3a3a;
+        color: rgba(255, 255, 255, 0.45);
+      }
+      .btn-primary:disabled:hover {
+        background: #3a3a3a;
+        filter: none;
+      }
       .input-field {
         border: 1px solid rgba(255, 255, 255, 0.14);
         background: rgba(255, 255, 255, 0.04);
