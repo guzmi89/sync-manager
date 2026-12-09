@@ -17,6 +17,38 @@
   {% endif %}
 </div>
 
+{% if account_usages %}
+<section class="panel mb-6 overflow-hidden">
+  <h2 class="border-b border-white/10 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">Cuentas usadas</h2>
+  <table class="w-full text-left text-sm">
+    <thead class="border-b border-white/10 text-[10px] uppercase tracking-[0.14em] text-white/45">
+      <tr>
+        <th class="px-4 py-3">Remote</th>
+        <th class="px-4 py-3">GB</th>
+        <th class="px-4 py-3">Ficheros</th>
+        <th class="px-4 py-3">Inicio</th>
+        <th class="px-4 py-3">Fin</th>
+        <th class="px-4 py-3">Estado</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in account_usages %}
+      <tr class="border-b border-white/5">
+        <td class="px-4 py-3 font-mono text-xs text-white/80">{{ u.remote_name }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/70">{{ u.gb }}</td>
+        <td class="px-4 py-3 text-xs text-white/55">{{ u.files }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/45">{{ u.started_label }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/45">{{ u.ended_label }}</td>
+        <td class="px-4 py-3 text-xs {% if u.exhausted %}text-amber-200{% else %}text-white/45{% endif %}">
+          {% if u.exhausted %}agotada / rotó{% else %}ok{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
 <div class="panel overflow-hidden">
   <table class="w-full text-left text-sm">
     <thead class="border-b border-white/10 text-[10px] uppercase tracking-[0.14em] text-white/45">

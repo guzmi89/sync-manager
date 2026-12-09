@@ -37,7 +37,9 @@
         <td class="px-4 py-3 uppercase tracking-wider text-xs">{{ run.status }}</td>
         <td class="px-4 py-3 whitespace-nowrap text-xs text-white/55">{{ item.started_label }}</td>
         <td class="px-4 py-3 whitespace-nowrap text-xs text-white/55">{{ item.ended_label }}</td>
-        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/80">{{ item.gb_copied }}</td>
+        <td class="px-4 py-3 whitespace-nowrap text-xs text-white/80">
+          {{ item.gb_copied }}{% if item.accounts_used %} · {{ item.accounts_used }} cta{% endif %}
+        </td>
         <td class="px-4 py-3 text-white/55">{{ run.message[:80] }}{% if run.message|length > 80 %}…{% endif %}</td>
       </tr>
       {% else %}

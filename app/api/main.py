@@ -29,7 +29,7 @@ from app.core.sync_service import (
     recover_interrupted_runs,
     request_cancel_run,
 )
-from app.db.models import FileEvent, SyncConfig, SyncRun
+from app.db.models import FileEvent, SyncConfig, SyncRun, SyncRunAccountUsage
 from app.db.schemas import RunCreate, RunOut, SyncConfigCreate, SyncConfigOut, SyncConfigUpdate
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "ui" / "static"
@@ -958,6 +958,7 @@ def runs_page(
     )
     run_ids = [r.id for r in runs]
     bytes_by_run: dict[int, int] = {}
+    accounts_by_run: dict[int, int] = {}
     if run_ids:
         rows = (
             db.query(FileEvent.run_id, func.coalesce(func.sum(FileEvent.size), 0))
@@ -966,12 +967,20 @@ def runs_page(
             .all()
         )
         bytes_by_run = {int(rid): int(total or 0) for rid, total in rows}
+        acc_rows = (
+            db.query(SyncRunAccountUsage.run_id, func.count(SyncRunAccountUsage.id))
+            .filter(SyncRunAccountUsage.run_id.in_(run_ids))
+            .group_by(SyncRunAccountUsage.run_id)
+            .all()
+        )
+        accounts_by_run = {int(rid): int(n or 0) for rid, n in acc_rows}
     runs_view = [
         {
             "run": r,
             "started_label": _format_dt(r.started_at),
             "ended_label": _format_dt(r.ended_at),
             "gb_copied": _format_gb(bytes_by_run.get(r.id, 0)),
+            "accounts_used": accounts_by_run.get(r.id, 0),
         }
         for r in runs
     ]
@@ -1000,6 +1009,23 @@ def run_detail_page(run_id: int, request: Request, db: Session = Depends(get_db)
         .order_by(FileEvent.created_at.asc())
         .all()
     )
+    usages = (
+        db.query(SyncRunAccountUsage)
+        .filter(SyncRunAccountUsage.run_id == run.id)
+        .order_by(SyncRunAccountUsage.started_at.asc(), SyncRunAccountUsage.id.asc())
+        .all()
+    )
+    account_usages = [
+        {
+            "remote_name": u.remote_name,
+            "gb": _format_gb(u.bytes_uploaded),
+            "files": int(u.files_copied or 0),
+            "started_label": _format_dt(u.started_at),
+            "ended_label": _format_dt(u.ended_at),
+            "exhausted": bool(u.exhausted),
+        }
+        for u in usages
+    ]
     return templates.TemplateResponse(
         request,
         "run_detail.html",
@@ -1009,6 +1035,7 @@ def run_detail_page(run_id: int, request: Request, db: Session = Depends(get_db)
             "started_label": _format_dt(run.started_at),
             "ended_label": _format_dt(run.ended_at),
             "gb_copied": _format_gb(_sum_copied_bytes(db, run.id)),
+            "account_usages": account_usages,
             **_base_ui_context(request, db),
         },
     )

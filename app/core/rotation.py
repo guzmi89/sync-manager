@@ -8,7 +8,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.core.rclone_client import remote_root
-from app.db.models import SyncConfig, SyncDestAccount
+from app.db.models import SyncConfig, SyncDestAccount, SyncRunAccountUsage
 
 
 def gb_to_bytes(gb: int) -> int:
@@ -101,9 +101,10 @@ def reset_quota_counters(db: Session, sync: SyncConfig) -> int:
 class DestRotator:
     """Elige remote de escritura respetando tope GB y cuentas agotadas en la run."""
 
-    def __init__(self, db: Session, sync: SyncConfig):
+    def __init__(self, db: Session, sync: SyncConfig, run_id: int | None = None):
         self.db = db
         self.sync = sync
+        self.run_id = run_id
         self.quota_bytes = gb_to_bytes(sync.quota_gb or 720)
         self.sleep_between_accounts = max(0, int(sync.sleep_between_accounts or 0))
         self.accounts = [a for a in sync.dest_accounts if a.enabled]
@@ -144,14 +145,65 @@ class DestRotator:
     def mark_exhausted(self, acc: SyncDestAccount) -> None:
         with self._lock:
             self.exhausted_ids.add(acc.id)
+            self._touch_run_usage(acc.remote_name, size=0, files=0, exhausted=True)
+            self.db.commit()
 
     def record_upload(self, acc: SyncDestAccount, size: int) -> None:
         with self._lock:
             acc.bytes_uploaded = int(acc.bytes_uploaded or 0) + max(0, int(size or 0))
             acc.last_used_at = datetime.utcnow()
             self.db.add(acc)
+            self._touch_run_usage(acc.remote_name, size=size, files=1, exhausted=False)
             self.db.commit()
             self.db.refresh(acc)
+
+    def note_account_start(self, acc: SyncDestAccount) -> None:
+        """Marca inicio de uso de la cuenta en esta run (antes del primer copy)."""
+        with self._lock:
+            self._touch_run_usage(acc.remote_name, size=0, files=0, exhausted=False)
+            self.db.commit()
+
+    def _touch_run_usage(
+        self,
+        remote_name: str,
+        *,
+        size: int,
+        files: int,
+        exhausted: bool,
+    ) -> None:
+        if not self.run_id:
+            return
+        name = (remote_name or "").strip().rstrip(":")
+        if not name:
+            return
+        now = datetime.utcnow()
+        row = (
+            self.db.query(SyncRunAccountUsage)
+            .filter(
+                SyncRunAccountUsage.run_id == self.run_id,
+                SyncRunAccountUsage.remote_name == name,
+            )
+            .first()
+        )
+        if not row:
+            row = SyncRunAccountUsage(
+                run_id=self.run_id,
+                remote_name=name,
+                bytes_uploaded=0,
+                files_copied=0,
+                started_at=now,
+                ended_at=now,
+                exhausted=False,
+            )
+            self.db.add(row)
+        if row.started_at is None:
+            row.started_at = now
+        row.ended_at = now
+        row.bytes_uploaded = int(row.bytes_uploaded or 0) + max(0, int(size or 0))
+        row.files_copied = int(row.files_copied or 0) + max(0, int(files or 0))
+        if exhausted:
+            row.exhausted = True
+        self.db.add(row)
 
     def switched(self, previous: SyncDestAccount | None, nxt: SyncDestAccount) -> bool:
         return previous is not None and previous.id != nxt.id

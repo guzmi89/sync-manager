@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import FileEvent, SyncRun
+from app.db.models import FileEvent, SyncRun, SyncRunAccountUsage
 
 RETENTION_DAYS = 7
 
@@ -50,6 +50,17 @@ def day_bounds_utc(day: str) -> tuple[datetime, datetime]:
 
 def purge_old_history(db: Session) -> dict[str, int]:
     cutoff = retention_cutoff()
+    old_run_ids = [
+        rid
+        for (rid,) in db.query(SyncRun.id).filter(SyncRun.created_at < cutoff).all()
+    ]
+    usage_deleted = 0
+    if old_run_ids:
+        usage_deleted = (
+            db.query(SyncRunAccountUsage)
+            .filter(SyncRunAccountUsage.run_id.in_(old_run_ids))
+            .delete(synchronize_session=False)
+        )
     events_deleted = (
         db.query(FileEvent)
         .filter(FileEvent.created_at < cutoff)
@@ -61,4 +72,8 @@ def purge_old_history(db: Session) -> dict[str, int]:
         .delete(synchronize_session=False)
     )
     db.commit()
-    return {"file_events": int(events_deleted or 0), "sync_runs": int(runs_deleted or 0)}
+    return {
+        "file_events": int(events_deleted or 0),
+        "sync_runs": int(runs_deleted or 0),
+        "account_usages": int(usage_deleted or 0),
+    }

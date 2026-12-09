@@ -310,6 +310,7 @@ def _copy_one(
                         return False
             rotator.current = acc
             previous_acc = acc
+            rotator.note_account_start(acc)
             dest_root_eff = rotator.root_for_account(acc)
         else:
             dest_root_eff = dest_root
@@ -776,7 +777,7 @@ def run_sync(db: Session, run: SyncRun) -> SyncRun:
         max_retries = max(1, int(sync.max_retries or 3))
         sleep_between = max(0, int(sync.sleep_between_files or 0))
         concurrent = 1  # un solo proceso rclone por sync/tarea
-        rotator = DestRotator(db, sync)
+        rotator = DestRotator(db, sync, run_id=run.id)
 
         if sync.rotation_enabled and not rotator.accounts:
             run.status = "error"

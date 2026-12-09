@@ -92,6 +92,29 @@ class SyncRun(Base):
 
     sync: Mapped[SyncConfig | None] = relationship(back_populates="runs")
     events: Mapped[list["FileEvent"]] = relationship(back_populates="run")
+    account_usages: Mapped[list["SyncRunAccountUsage"]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        order_by="SyncRunAccountUsage.started_at",
+    )
+
+
+class SyncRunAccountUsage(Base):
+    """Uso real de cada cuenta destino dentro de una ejecución."""
+
+    __tablename__ = "sync_run_account_usage"
+    __table_args__ = (UniqueConstraint("run_id", "remote_name", name="uq_run_remote_usage"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("sync_runs.id"), index=True)
+    remote_name: Mapped[str] = mapped_column(String(120))
+    bytes_uploaded: Mapped[int] = mapped_column(BigInteger, default=0)
+    files_copied: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    exhausted: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    run: Mapped["SyncRun"] = relationship(back_populates="account_usages")
 
 
 class FileEvent(Base):
