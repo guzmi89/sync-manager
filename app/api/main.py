@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.core.config import settings
@@ -54,6 +54,21 @@ def _format_dt(value: datetime | None) -> str:
     if not value:
         return "—"
     return value.strftime("%Y-%m-%d %H:%M") + " UTC"
+
+
+def _event_history_rows(events: list[FileEvent]) -> list[dict]:
+    rows: list[dict] = []
+    for e in events:
+        run = e.run
+        rows.append(
+            {
+                "event": e,
+                "created_label": _format_dt(e.created_at),
+                "sync_name": (run.sync_name if run and run.sync_name else "—"),
+                "run_id": e.run_id,
+            }
+        )
+    return rows
 
 
 app = FastAPI(title=settings.app_name)
@@ -1014,6 +1029,7 @@ def files_history_page(
 
     copied_events = (
         db.query(FileEvent)
+        .options(joinedload(FileEvent.run))
         .filter(
             FileEvent.status.in_(["copied", "deleted"]),
             FileEvent.created_at >= start,
@@ -1024,6 +1040,7 @@ def files_history_page(
     )
     other_events = (
         db.query(FileEvent)
+        .options(joinedload(FileEvent.run))
         .filter(
             FileEvent.status.in_(["error", "skipped", "cancelled", "interrupted"]),
             FileEvent.created_at >= start,
@@ -1033,6 +1050,8 @@ def files_history_page(
         .limit(500)
         .all()
     )
+    copied_rows = _event_history_rows(copied_events)
+    discarded_rows = _event_history_rows(other_events)
 
     return templates.TemplateResponse(
         request,
@@ -1040,10 +1059,10 @@ def files_history_page(
         {
             "selected_day": selected_day,
             "day_options": day_options,
-            "copied": copied_events,
-            "discarded": other_events,
-            "copied_count": len(copied_events),
-            "discarded_count": len(other_events),
+            "copied": copied_rows,
+            "discarded": discarded_rows,
+            "copied_count": len(copied_rows),
+            "discarded_count": len(discarded_rows),
             **_base_ui_context(request, db),
         },
     )

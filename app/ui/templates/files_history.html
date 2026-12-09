@@ -29,11 +29,19 @@
 <section class="panel mb-6 overflow-hidden">
   <h2 class="border-b border-white/10 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">Copiados / eliminados</h2>
   <ul class="max-h-[28rem] divide-y divide-white/5 overflow-auto text-sm">
-    {% for e in copied %}
+    {% for row in copied %}
+    {% set e = row.event %}
     <li class="px-4 py-3">
-      <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
-      <span class="ml-2 break-all">{{ e.path }}</span>
-      <span class="ml-2 text-xs text-white/35">{% if e.size %}{{ '%.2f'|format(e.size / 1073741824) }} GB{% else %}—{% endif %}</span>
+      <div>
+        <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
+        <span class="ml-2 break-all">{{ e.path }}</span>
+        <span class="ml-2 text-xs text-white/35">{% if e.size %}{{ '%.2f'|format(e.size / 1073741824) }} GB{% else %}—{% endif %}</span>
+      </div>
+      <p class="mt-1 text-[11px] text-white/40">
+        {{ row.created_label }}
+        · {{ row.sync_name }}
+        · <a class="text-[var(--accent)] hover:underline" href="/runs/{{ row.run_id }}">#{{ row.run_id }}</a>
+      </p>
     </li>
     {% else %}
     <li class="px-4 py-8 text-center text-white/40">Sin movimientos este día.</li>
@@ -44,10 +52,18 @@
 <section class="panel overflow-hidden">
   <h2 class="border-b border-white/10 px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">Otros eventos</h2>
   <ul class="max-h-[28rem] divide-y divide-white/5 overflow-auto text-sm">
-    {% for e in discarded %}
+    {% for row in discarded %}
+    {% set e = row.event %}
     <li class="px-4 py-3">
-      <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
-      <span class="ml-2 break-all">{{ e.path }}</span>
+      <div>
+        <span class="text-[10px] uppercase tracking-wider text-white/45">{{ e.status }}</span>
+        <span class="ml-2 break-all">{{ e.path }}</span>
+      </div>
+      <p class="mt-1 text-[11px] text-white/40">
+        {{ row.created_label }}
+        · {{ row.sync_name }}
+        · <a class="text-[var(--accent)] hover:underline" href="/runs/{{ row.run_id }}">#{{ row.run_id }}</a>
+      </p>
     </li>
     {% else %}
     <li class="px-4 py-8 text-center text-white/40">Sin otros eventos.</li>
