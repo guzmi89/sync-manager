@@ -85,8 +85,21 @@
             {% if sync.rotation_enabled %} · rotación{% endif %}
           </span>
         </div>
-        <p class="mt-2 break-all text-xs text-white/45"><span class="text-white/70">A</span> {{ sync.path_a or '—' }}</p>
-        <p class="mt-1 break-all text-xs text-white/45"><span class="text-white/70">B</span> {{ sync.path_b or '—' }}</p>
+        {% set icons = sync_icons[sync.id] %}
+        {% set icon_a = icons.a %}
+        {% set icon_b = icons.b %}
+        <p class="mt-2 flex items-start gap-2 break-all text-xs text-white/45">
+          {% if icon_a %}
+          <img src="{{ icon_a.src }}" alt="{{ icon_a.label }}" title="{{ icon_a.label }}" class="mt-0.5 h-4 w-4 shrink-0 opacity-80" width="16" height="16" />
+          {% endif %}
+          <span><span class="text-white/70">A</span> {{ sync.path_a or '—' }}</span>
+        </p>
+        <p class="mt-1 flex items-start gap-2 break-all text-xs text-white/45">
+          {% if icon_b %}
+          <img src="{{ icon_b.src }}" alt="{{ icon_b.label }}" title="{{ icon_b.label }}" class="mt-0.5 h-4 w-4 shrink-0 opacity-80" width="16" height="16" />
+          {% endif %}
+          <span><span class="text-white/70">B</span> {{ sync.path_b or '—' }}</span>
+        </p>
         {% if sync.rotation_enabled %}
         <p class="mt-1 break-all text-xs text-white/45">
           <span class="text-white/70">Pool</span>

@@ -126,6 +126,49 @@ def list_remotes() -> tuple[list[str], str | None]:
     return names, None
 
 
+def list_remote_types() -> dict[str, str]:
+    """
+    Mapa nombre_remote → tipo de icono (drive, dropbox, onedrive, sharepoint, …).
+    Usa `rclone config dump`. Ante fallo devuelve {}.
+    """
+    try:
+        result = _run_rclone(["config", "dump"], timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return {}
+
+    if result.returncode != 0:
+        return {}
+
+    try:
+        data = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError:
+        return {}
+
+    if not isinstance(data, dict):
+        return {}
+
+    out: dict[str, str] = {}
+    for name, cfg in data.items():
+        if not isinstance(name, str) or not isinstance(cfg, dict):
+            continue
+        remote_name = name.strip().rstrip(":")
+        if not remote_name:
+            continue
+        backend = str(cfg.get("type") or "").strip().lower()
+        if not backend:
+            continue
+        # OneDrive y SharePoint comparten backend rclone "onedrive".
+        if backend == "onedrive":
+            drive_type = str(cfg.get("drive_type") or "").strip().lower()
+            if drive_type in {"documentlibrary", "document_library", "library"}:
+                out[remote_name] = "sharepoint"
+            else:
+                out[remote_name] = "onedrive"
+        else:
+            out[remote_name] = backend
+    return out
+
+
 def lsjson(remote: str) -> list[dict]:
     result = _run_rclone(["lsjson", remote, "--files-only", "-R"])
     if result.returncode != 0:

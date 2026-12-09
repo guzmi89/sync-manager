@@ -13,7 +13,8 @@ from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.db_bootstrap import ensure_schema
 from app.core.notifier import send_telegram
-from app.core.rclone_client import list_remotes, remote_root, split_remote_path, test_remote
+from app.core.cloud_icons import icon_for_remote
+from app.core.rclone_client import list_remote_types, list_remotes, remote_root, split_remote_path, test_remote
 from app.core.retention import available_day_options, day_bounds_utc, parse_selected_day, purge_old_history
 from app.core.rotation import parse_remote_list, replace_dest_accounts, reset_quota_counters
 from app.core.runtime_settings import (
@@ -472,6 +473,8 @@ def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
 
     syncs = db.query(SyncConfig).order_by(SyncConfig.name.asc()).all()
     latest_by_sync: dict[int, SyncRun] = {}
+    remote_types = list_remote_types()
+    sync_icons: dict[int, dict[str, dict[str, str]]] = {}
     for sync in syncs:
         last = (
             db.query(SyncRun)
@@ -481,6 +484,10 @@ def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         )
         if last:
             latest_by_sync[sync.id] = last
+        sync_icons[sync.id] = {
+            "a": icon_for_remote(sync.path_a or "", remote_types),
+            "b": icon_for_remote(sync.path_b or "", remote_types),
+        }
 
     status = api_status(request, db)
     flash = request.session.pop("flash", None)
@@ -491,6 +498,7 @@ def dashboard(request: Request, db: Session = Depends(get_db)) -> HTMLResponse:
         {
             "syncs": syncs,
             "latest_by_sync": latest_by_sync,
+            "sync_icons": sync_icons,
             "status": status,
             "flash": flash,
             "flash_ok": flash_ok,
